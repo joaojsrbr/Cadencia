@@ -1,0 +1,9 @@
+/// Cadência: lê a planilha de DPR, casa os nomes com o Encore, desenha as páginas e decide o que a tela faz.
+Package {
+    name: "cad"
+    version: "0.1.0"
+    src: "."
+    deps: [Dep { name: "csv", source: .Blood, caps: [] }]
+    caps: []
+    test_caps: [.Fs]
+}

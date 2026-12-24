@@ -1,0 +1,664 @@
+/// O comportamento do site: o que buscar, quando redesenhar, o que dizer. O navegador só obedece.
+namespace cad
+
+/// Tudo que o Blood pede à página. Os testes trocam por uma tela de mentira.
+pub service Tela {
+    fn run(op: str, a: str, b: str, c: str)
+    fn read(op: str, a: str) -> str
+    fn num(target: str, what: str) -> f64
+}
+
+pub const PLANILHA: str = "https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/"
+pub const ENCORE: str = "https://api-v2.encore.moe/api/en/"
+const CICLO: u64 = 300000
+const DIA: u64 = 86400000
+const GUARDA: str = "cad2:"
+/// Leituras simultâneas: o Google limita rajadas.
+const JUNTAS: u64 = 3
+
+pub fn tab_url(gid: str) -> str { "${PLANILHA}export?format=csv&gid=$gid" }
+
+/// O que a sincronização grava em cache/meta.json.
+@derive(std.Json)
+pub struct Reading { pub gid: str, pub t: u64 }
+
+@derive(std.Json)
+pub struct Meta { pub t: u64, pub indice: str, pub abas: str, pub lidas: Vec<Reading> }
+
+pub fn read_meta(text: str) -> Option<Meta> { (try std.json.decode<Meta>(text)).ok() }
+
+@derive(std.Json)
+struct Click { id: str = "", set: str = "", reset: str = "", go: str = "", el: str = "" }
+
+// ── Ordens curtas ──────────────────────────────────────────────────────────
+
+priv fn get(k: str) -> str needs { Tela } { Tela.read("get", k) }
+priv fn put(k: str, v: str) needs { Tela } { Tela.run("set", k, v, "") }
+priv fn on(k: str) -> bool needs { Tela } { !get(k).is_empty() }
+priv fn say(text: str) needs { Tela } { Tela.run("text", "#estado", text, "") }
+priv fn now() -> u64 needs { Tela } { Tela.num("", "now").to_u64() }
+priv fn count(k: str) -> u64 needs { Tela } { std.num.parse_u64(get(k)) ?? 0 }
+
+/// "24/12/2026, 17:02" -> "17:02"
+priv fn hour(t: u64) -> str needs { Tela } {
+    let s = Tela.read("clock", "$t")
+    if s.len() < 5 { return s }
+    s[s.len() - 5..s.len()].clone()
+}
+priv fn day(t: u64) -> str needs { Tela } {
+    let s = Tela.read("clock", "$t")
+    if s.len() < 10 { return s }
+    s[0..10].clone()
+}
+
+// ── Cache do navegador: "hora\ntexto" ──────────────────────────────────────
+
+struct Saved { t: u64, v: str }
+
+priv fn save(k: str, v: str, t: u64) needs { Tela } { Tela.run("save", "$GUARDA$k", "$t\n$v", "") }
+
+priv fn load(k: str) -> Saved needs { Tela } {
+    let s = Tela.read("load", "$GUARDA$k")
+    let cut = s.find("\n") ?? s.len()
+    if cut >= s.len() { return Saved { t: 0, v: "" } }
+    Saved { t: std.num.parse_u64(s[0..cut]) ?? 0, v: s[cut + 1..s.len()].clone() }
+}
+
+// ── Rede: cada pedido leva "tentativa|assunto|endereço" ────────────────────
+
+priv fn ask(topic: str, url: str) needs { Tela } { Tela.run("fetch", "0|$topic|$url", "GET", url) }
+/// Sem nova tentativa.
+priv fn ask_once(topic: str, method: str, url: str) needs { Tela } { Tela.run("fetch", "3|$topic|$url", method, url) }
+
+priv fn valid(topic: str, body: str) -> bool {
+    if topic == "abas" { return body.contains("items.push") }
+    if topic.starts_with("fonte:") { return body.starts_with("{") }
+    if topic.starts_with("aba:") || topic.starts_with("lote:") { return !body.trim().starts_with("<") }
+    true
+}
+
+priv fn after_colon(s: str) -> str {
+    let i = s.find(":") ?? s.len()
+    if i >= s.len() { "" } else { s[i + 1..s.len()].clone() }
+}
+
+priv fn on_reply(ticket: str, status: str, body: str) needs { Tela } {
+    let p = ticket.split("|")
+    if p.len() != 3 { return }
+    let n = std.num.parse_u64(p[0]) ?? 3
+    if status == "200" && valid(p[1], body) { arrived(p[1], body) }
+    else if n < 3 {
+        let wait: u64 = if n == 0 { 1400 } else if n == 1 { 2800 } else { 5600 }
+        Tela.run("after", "${n + 1}|${p[1]}|${p[2]}", "$wait", "")
+    } else { lost(p[1], status) }
+}
+
+priv fn on_timer(tag: str) needs { Tela } {
+    if tag == "ciclo" {
+        if Tela.num("", "hidden") == 0.0 { refresh() }
+        Tela.run("after", "ciclo", "$CICLO", "")
+        return
+    }
+    let p = tag.split("|")
+    if p.len() == 3 { Tela.run("fetch", tag, "GET", p[2]) }
+}
+
+priv fn arrived(topic: str, body: str) needs { Tela } {
+    if topic == "meta" {
+        take_meta(body)
+        begin()
+    } else if topic.starts_with("fonte:") {
+        put(topic, body)
+        for f in ["character", "weapon", "echo"] { if !on("fonte:$f") { return } }
+        let made = atlas_text(get("fonte:character"), get("fonte:weapon"), get("fonte:echo"))
+        for f in ["character", "weapon", "echo"] { put("fonte:$f", "") }
+        if made.is_empty() {
+            lost(topic, "")
+            return
+        }
+        let first = !on("indice")
+        put("indice", made)
+        save("indice", made, now())
+        if on("sinc") {
+            put("sinc:indice", "1")
+            batch()
+        } else if first { with_atlas() }
+        else { draw() }
+    } else if topic == "abas" {
+        let short = tabs_text(body)
+        save("abas", short, now())
+        put("abas", short)
+        if on("sinc") {
+            put("sinc:abas", "1")
+            batch()
+        } else {
+            show_shelf()
+            if !on("gid") { open() }
+        }
+    } else if topic.starts_with("aba:") {
+        if after_colon(topic) == get("gid") && !on("sinc") { fresh(body) }
+    } else if topic.starts_with("lote:") {
+        let gid = after_colon(topic)
+        save("aba:$gid", body, now())
+        batch_step()
+    } else if topic.starts_with("cache:") {
+        let gid = after_colon(topic)
+        save("aba:$gid", body, cached_at(gid))
+        if gid == get("gid") { from_cache() }
+    } else if topic.starts_with("arte:") {
+        let url = art_url(body)
+        if !url.is_empty() {
+            save(topic, url, now())
+            show_art()
+        }
+    } else if topic == "servidor" {
+        take_meta(body)
+        let good: u64 = 0
+        let bad: u64 = 0
+        if read_meta(body) is .Some(m) {
+            for r in m.lidas { if r.t == m.t { good += 1 } else { bad += 1 } }
+        }
+        synced(good, bad)
+    }
+}
+
+priv fn lost(topic: str, status: str) needs { Tela } {
+    if topic == "meta" { begin() }
+    else if topic == "servidor" {
+        // Sem o servidor do projeto, a leitura é feita aqui mesmo.
+        if status == "502" { sync_failed() } else { direct() }
+    } else if topic.starts_with("lote:") {
+        put("lote:falhas", "${count("lote:falhas") + 1}")
+        batch_step()
+    } else if topic.starts_with("fonte:") || topic == "abas" {
+        if on("sinc") { sync_failed() } else if !on("gid") { nothing() }
+    } else if topic.starts_with("cache:") {
+        if after_colon(topic) == get("gid") { from_cache() }
+    } else if topic.starts_with("aba:") {
+        if after_colon(topic) != get("gid") || on("sinc") { return }
+        if on("csv") {
+            let t = count("lido")
+            say("Sem resposta da planilha. Mostrando a leitura de ${day(t)} às ${hour(t)}")
+        } else {
+            say("Sem resposta da planilha")
+            message("A planilha não respondeu", "O Google limita muitas leituras seguidas. Espere um minuto e use o botão Atualizar.")
+        }
+    }
+}
+
+// ── Abertura ───────────────────────────────────────────────────────────────
+
+priv fn start() needs { Tela } {
+    Tela.run("drop", "cad:v1:", "", "")
+    ask_once("meta", "GET", "cache/meta.json")
+    Tela.run("after", "ciclo", "$CICLO", "")
+}
+
+/// A pasta cache/ publicada com o site vale quando for mais nova que a do navegador.
+priv fn take_meta(text: str) needs { Tela } {
+    let .Some(m) = read_meta(text) else { return }
+    if m.t > load("indice").t { save("indice", m.indice, m.t) }
+    if m.t > load("abas").t { save("abas", m.abas, m.t) }
+    for r in m.lidas { put("lida:${r.gid}", "${r.t}") }
+}
+
+priv fn cached_at(gid: str) -> u64 needs { Tela } { count("lida:$gid") }
+
+priv fn sources() needs { Tela } {
+    for f in ["character", "weapon", "echo"] {
+        put("fonte:$f", "")
+        ask("fonte:$f", "$ENCORE$f")
+    }
+}
+
+priv fn begin() needs { Tela } {
+    let had = load("indice")
+    if had.v.is_empty() {
+        sources()
+        return
+    }
+    put("indice", had.v)
+    with_atlas()
+    if now() > had.t + DIA { sources() }
+}
+
+priv fn with_atlas() needs { Tela } {
+    let tabs = load("abas").v
+    if !tabs.is_empty() {
+        put("abas", tabs)
+        show_shelf()
+        open()
+    }
+    ask("abas", "${PLANILHA}htmlview")
+}
+
+priv fn nothing() needs { Tela } {
+    say("Sem conexão com as fontes")
+    message("Não deu para abrir os dados", "Confira a internet e use o botão Atualizar. Bloqueadores de anúncios podem barrar docs.google.com ou api-v2.encore.moe.")
+}
+
+priv fn message(title: str, text: str) needs { Tela } {
+    put("pecas", "")
+    Tela.run("html", "#conteudo", "<section class=\"message\"><h2>$title</h2><p>$text</p></section>", "")
+}
+
+// ── Estante ────────────────────────────────────────────────────────────────
+
+priv fn tabs() -> Vec<Tab> needs { Tela } { tabs_of(read_atlas(get("indice")), get("abas")) }
+
+priv fn show_shelf() needs { Tela } {
+    let all = tabs()
+    let html = shelf(all)
+    if html.is_empty() || html == get("estante") { return }
+    put("estante", html)
+    Tela.run("html", "#lista", html, "")
+    Tela.run("html", "#elementos", element_buttons(all, get("elemento")), "")
+    filter()
+    mark(get("gid"), true)
+}
+
+priv fn item(gid: str) -> str { "#lista [data-gid=\"$gid\"]" }
+
+priv fn mark(gid: str, here: bool) needs { Tela } {
+    if gid.is_empty() { return }
+    if here { Tela.run("attr", item(gid), "aria-current", "page") } else { Tela.run("unattr", item(gid), "aria-current", "") }
+}
+
+/// Minúsculas e sem os acentos do português, para a busca não depender deles.
+pub fn plain(s: str) -> str {
+    let out = std.text.ascii_lower_str(s.trim())
+    let from: Vec<str> = ["á", "à", "â", "ã", "é", "ê", "í", "ó", "ô", "õ", "ú", "ç"]
+    let to: Vec<str> = ["a", "a", "a", "a", "e", "e", "i", "o", "o", "o", "u", "c"]
+    for i in 0..from.len() { out = out.replace(from[i], to[i]) }
+    out
+}
+
+pub fn fits(t: Tab, want: str, element: str) -> bool {
+    if !element.is_empty() && t.role.element != element { return false }
+    plain("${t.role.name} ${t.extra} ${t.name}").contains(want)
+}
+
+priv fn filter() needs { Tela } {
+    let want = plain(Tela.read("value", "#busca"))
+    let element = get("elemento")
+    let found = false
+    for t in tabs() {
+        if fits(t, want, element) {
+            found = true
+            Tela.run("unattr", item(t.gid), "hidden", "")
+        } else { Tela.run("attr", item(t.gid), "hidden", "") }
+    }
+    if found { Tela.run("attr", "#vazio", "hidden", "") } else { Tela.run("unattr", "#vazio", "hidden", "") }
+}
+
+priv fn first_found() needs { Tela } {
+    let want = plain(Tela.read("value", "#busca"))
+    let element = get("elemento")
+    for t in tabs() {
+        if fits(t, want, element) {
+            Tela.run("hash", t.gid, "", "")
+            open()
+            return
+        }
+    }
+}
+
+// ── Endereço: #gid/b2=1;d=1 (dá para compartilhar as escolhas) ─────────────
+
+/// Só passa adiante o que tem a forma de uma escolha: uma letra, dígitos, "=", dígitos.
+pub fn clean_choices(s: str) -> str {
+    let out = ""
+    for part in s.split(";") {
+        let kv = part.split("=")
+        if kv.len() != 2 || kv[0].is_empty() || kv[1].is_empty() { continue }
+        let ok = kv[0].byte(0) >= 'a' && kv[0].byte(0) <= 'z'
+        for i in 1..kv[0].len() { if kv[0].byte(i) < '0' || kv[0].byte(i) > '9' { ok = false } }
+        for i in 0..kv[1].len() { if kv[1].byte(i) < '0' || kv[1].byte(i) > '9' { ok = false } }
+        if ok { out = with_choice(out, part) }
+    }
+    out
+}
+
+/// Troca ou acrescenta uma escolha, sem mexer na ordem das outras.
+pub fn with_choice(state: str, pair: str) -> str {
+    let key = pair.split("=")[0].clone()
+    let out: Vec<str> = []
+    let placed = false
+    for part in state.split(";") {
+        if part.is_empty() { continue }
+        if part.split("=")[0] == key {
+            out.push(pair.clone())
+            placed = true
+        } else { out.push(part.clone()) }
+    }
+    if !placed { out.push(pair.clone()) }
+    std.text.join(out, ";")
+}
+
+pub fn without_choices(state: str, prefix: str) -> str {
+    let out: Vec<str> = []
+    for part in state.split(";") { if !part.is_empty() && !part.starts_with(prefix) { out.push(part.clone()) } }
+    std.text.join(out, ";")
+}
+
+priv fn open() needs { Tela } {
+    let all = tabs()
+    if all.len() == 0 { return }
+    let h = Tela.read("hash", "")
+    let cut = h.find("/") ?? h.len()
+    let want = h[0..cut].clone()
+    let pick = 0
+    for i in 0..all.len() { if all[i].gid == want { pick = i } }
+    let t = all[pick].clone()
+    put("escolhas", if cut < h.len() { clean_choices(h[cut + 1..h.len()].clone()) } else { "" })
+    let before = get("gid")
+    if before == t.gid {
+        draw()
+        return
+    }
+    mark(before, false)
+    mark(t.gid, true)
+    put("gid", t.gid)
+    put("nome", t.name)
+    put("csv", "")
+    put("lido", "0")
+    Tela.run("attr", "body", "data-element", t.role.element)
+    Tela.run("title", "${t.role.name} | Cadência", "", "")
+    Tela.run("attr", "#fonte", "href", "${PLANILHA}edit?gid=${t.gid}#gid=${t.gid}")
+    Tela.run("show", item(t.gid), "near", "")
+    Tela.run("top", "", "", "")
+    put("pecas", "")
+    let had = load("aba:${t.gid}")
+    if had.v.is_empty() {
+        say("Lendo a planilha…")
+        Tela.run("html", "#conteudo", "<section class=\"message\"><p>Lendo os cálculos…</p></section>", "")
+    } else { use_saved(had) }
+    if cached_at(t.gid) > had.t { ask_once("cache:${t.gid}", "GET", "cache/abas/${t.gid}.csv") } else { refresh() }
+}
+
+priv fn use_saved(had: Saved) needs { Tela } {
+    put("csv", had.v)
+    put("lido", "${had.t}")
+    draw()
+}
+
+/// A leitura do cache publicado chegou (ou não existe): mostra e confere com a planilha.
+priv fn from_cache() needs { Tela } {
+    let had = load("aba:${get("gid")}")
+    if !had.v.is_empty() { use_saved(had) }
+    // Logo depois de sincronizar, o cache já é a planilha.
+    if on("recado") {
+        say(get("recado"))
+        put("recado", "")
+    } else { refresh() }
+}
+
+priv fn refresh() needs { Tela } {
+    let gid = get("gid")
+    if gid.is_empty() || on("sinc") { return }
+    say("Lendo a planilha…")
+    ask("aba:$gid", tab_url(gid))
+}
+
+priv fn fresh(body: str) needs { Tela } {
+    let old = get("csv")
+    let t = now()
+    put("lido", "$t")
+    save("aba:${get("gid")}", body, t)
+    if body != old {
+        put("csv", body)
+        draw()
+    }
+    say(if body != old && !old.is_empty() { "A planilha mudou. Números novos às ${hour(t)}" } else { "Igual à planilha às ${hour(t)}" })
+}
+
+// ── Desenho: só troca as peças que mudaram ─────────────────────────────────
+
+priv fn draw() needs { Tela } {
+    if !on("csv") { return }
+    let parts = page_parts(read_atlas(get("indice")), get("nome"), std.bytes.of_str(get("csv")), get("escolhas"))
+    if parts.len() == 0 {
+        message("Esta aba ainda não tem tabelas de cálculo", "Escolha outro personagem ou abra a planilha pelo link no rodapé.")
+        return
+    }
+    let ids: Vec<str> = []
+    for p in parts { ids.push(p.id.clone()) }
+    let key = std.text.join(ids, " ")
+    let whole_page = key != get("pecas")
+    if whole_page {
+        put("pecas", key)
+        Tela.run("html", "#conteudo", join_parts(parts), "")
+    }
+    for p in parts {
+        if !whole_page && p.html != get("peca:${p.id}") { Tela.run("outer", "#${p.id}", p.html, "") }
+        put("peca:${p.id}", p.html)
+    }
+    if whole_page {
+        fit()
+        show_art()
+    }
+    spy()
+}
+
+/// O nome ocupa a largura toda: primeiro muda a largura das letras, depois o tamanho.
+priv fn fit() needs { Tela } {
+    let h = ".hero h1"
+    let room = Tela.num(".title", "clientWidth")
+    if !(room > 0.0) { return }
+    Tela.run("style", h, "fontSize", "")
+    let base = Tela.num(h, "fontSize")
+    // Em tela estreita, um nome composto ocupa uma linha por palavra.
+    let split = room < 640.0 && get("peca:nome").contains(" ") && two_words(get("peca:nome"))
+    Tela.run("style", h, "whiteSpace", if split { "normal" } else { "" })
+    Tela.run("style", h, "width", if split { "min-content" } else { "max-content" })
+    let low = 50.0
+    let high = 150.0
+    for _ in 0..7 {
+        let mid = (low + high) / 2.0
+        if width_at(mid) > room { high = mid } else { low = mid }
+    }
+    let size = base * room / width_at(low) * 0.995
+    let most = base * 1.5
+    Tela.run("style", h, "fontSize", "${std.text.fmt_f64_fixed(if size > most { most } else { size }, 2)}px")
+}
+
+priv fn width_at(stretch: f64) -> f64 needs { Tela } {
+    let h = ".hero h1"
+    Tela.run("style", h, "fontStretch", "${std.text.fmt_f64_fixed(stretch, 2)}%")
+    // Letras estreitas não aguentam o espaçamento apertado das largas.
+    Tela.run("style", h, "letterSpacing", if stretch < 90.0 { "0" } else { "" })
+    Tela.num(h, "scrollWidth")
+}
+
+priv fn two_words(html: str) -> bool {
+    let a = html.find("<h1>") ?? html.len()
+    let b = html.find("</h1>") ?? html.len()
+    a < b && b < html.len() && html[a + 4..b].contains(" ")
+}
+
+/// O endereço da arte grande só existe na ficha completa do personagem.
+pub fn art_url(text: str) -> str {
+    let at = text.find("/IconRolePile/") ?? text.len()
+    if at >= text.len() { return "" }
+    let end = text.find_from("\"", at) ?? text.len()
+    let start = at
+    while start > 0 && text.byte(start - 1) != '"' { start -= 1 }
+    let url = text[start..end].clone()
+    if url.starts_with("https:") && url.ends_with(".webp") { url } else { "" }
+}
+
+priv fn show_art() needs { Tela } {
+    let a = read_atlas(get("indice"))
+    let .Some(i) = role_index(a, get("nome")) else { return }
+    let id = a.roles[i].id.clone()
+    let url = load("arte:$id").v
+    if url.is_empty() { ask_once("arte:$id", "GET", "${ENCORE}character/$id") }
+    else { Tela.run("image", "[data-art=\"$id\"]", url, "") }
+}
+
+/// Marca nos atalhos a seção que está na tela.
+priv fn spy() needs { Tela } {
+    let nav = get("peca:secoes")
+    if !on("pecas") || !get("pecas").contains("secoes") { return }
+    let ids: Vec<str> = []
+    let at = 0
+    loop {
+        let i = nav.find_from("data-go=\"", at) ?? nav.len()
+        if i >= nav.len() { break }
+        let end = nav.find_from("\"", i + 9) ?? nav.len()
+        if end >= nav.len() { break }
+        ids.push(nav[i + 9..end].clone())
+        at = end
+    }
+    let here = ""
+    let top = -1000000.0
+    for id in ids {
+        let y = Tela.num("#$id", "top")
+        if y < 140.0 && y > top {
+            top = y
+            here = id.clone()
+        }
+    }
+    if Tela.num("", "rest") < 4.0 && ids.len() > 0 { here = ids[ids.len() - 1].clone() }
+    for id in ids {
+        let b = "#secoes [data-go=\"$id\"]"
+        if id == here { Tela.run("attr", b, "aria-current", "true") } else { Tela.run("unattr", b, "aria-current", "") }
+    }
+    if here != get("aqui") && !here.is_empty() {
+        let b = "#secoes [data-go=\"$here\"]"
+        let x = Tela.num(b, "offsetLeft") - (Tela.num("#secoes", "clientWidth") - Tela.num(b, "offsetWidth")) / 2.0
+        Tela.run("side", "#secoes", std.text.fmt_f64_fixed(if x > 0.0 { x } else { 0.0 }, 0), "")
+    }
+    put("aqui", here)
+}
+
+// ── Sincronizar tudo ───────────────────────────────────────────────────────
+
+priv fn sync() needs { Tela } {
+    if on("sinc") { return }
+    put("sinc", "1")
+    Tela.run("attr", "#sincronizar", "disabled", "")
+    let host = Tela.read("host", "")
+    if host == "localhost" || host == "127.0.0.1" {
+        say("Sincronizando a pasta cache…")
+        ask_once("servidor", "POST", "api/sincronizar")
+    } else { direct() }
+}
+
+priv fn direct() needs { Tela } {
+    say("Sincronizando…")
+    put("sinc:indice", "")
+    put("sinc:abas", "")
+    sources()
+    ask("abas", "${PLANILHA}htmlview")
+}
+
+/// Índice e lista chegaram: começa a ler as abas, poucas por vez.
+priv fn batch() needs { Tela } {
+    if !on("sinc:indice") || !on("sinc:abas") { return }
+    let all = tabs()
+    if all.len() == 0 {
+        sync_failed()
+        return
+    }
+    let queue: Vec<str> = []
+    for t in all { queue.push(t.gid.clone()) }
+    put("lote:fila", std.text.join(queue, " "))
+    put("lote:total", "${queue.len()}")
+    put("lote:feitas", "0")
+    put("lote:falhas", "0")
+    say("Sincronizando 0 de ${queue.len()} abas…")
+    for _ in 0..JUNTAS { next_tab() }
+}
+
+priv fn next_tab() needs { Tela } {
+    let q = get("lote:fila")
+    if q.is_empty() { return }
+    let cut = q.find(" ") ?? q.len()
+    let gid = q[0..cut].clone()
+    put("lote:fila", if cut < q.len() { q[cut + 1..q.len()].clone() } else { "" })
+    ask("lote:$gid", tab_url(gid))
+}
+
+priv fn batch_step() needs { Tela } {
+    if !on("sinc") { return }
+    let done = count("lote:feitas") + 1
+    let total = count("lote:total")
+    put("lote:feitas", "$done")
+    say("Sincronizando $done de $total abas…")
+    if done < total {
+        next_tab()
+        return
+    }
+    let bad = count("lote:falhas")
+    if bad >= total { sync_failed() } else { synced(total - bad, bad) }
+}
+
+priv fn unlock() needs { Tela } {
+    put("sinc", "")
+    Tela.run("unattr", "#sincronizar", "disabled", "")
+}
+
+priv fn synced(good: u64, bad: u64) needs { Tela } {
+    unlock()
+    let text = "$good abas sincronizadas às ${hour(now())}"
+    if bad > 0 { text.push(". $bad sem resposta, com a leitura anterior") }
+    put("indice", load("indice").v)
+    put("abas", load("abas").v)
+    show_shelf()
+    let gid = get("gid")
+    if gid.is_empty() { open() }
+    else {
+        put("recado", text)
+        if cached_at(gid) > load("aba:$gid").t { ask_once("cache:$gid", "GET", "cache/abas/$gid.csv") } else { from_cache() }
+    }
+    say(text)
+}
+
+priv fn sync_failed() needs { Tela } {
+    unlock()
+    if !on("gid") { nothing() }
+    say("A sincronização falhou. Os dados anteriores continuam valendo. Tente de novo em um minuto")
+}
+
+// ── Eventos ────────────────────────────────────────────────────────────────
+
+priv fn on_click(data: str) needs { Tela } {
+    let c = try { std.json.decode<Click>(data)? } catch { _ => return }
+    if c.id == "atualizar" {
+        if on("gid") { refresh() } else { begin() }
+    } else if c.id == "sincronizar" { sync() }
+    else if !c.go.is_empty() { Tela.run("show", "#${c.go}", "", "") }
+    else if !c.el.is_empty() {
+        put("elemento", if get("elemento") == c.el { "" } else { c.el.clone() })
+        Tela.run("html", "#elementos", element_buttons(tabs(), get("elemento")), "")
+        Tela.run("focus", "#elementos [data-el=\"${c.el}\"]", "", "")
+        filter()
+    } else if !c.set.is_empty() || !c.reset.is_empty() {
+        let state = get("escolhas")
+        state = if c.reset.is_empty() { with_choice(state, c.set) } else { without_choices(state, c.reset) }
+        put("escolhas", state)
+        Tela.run("hash", if state.is_empty() { get("gid") } else { "${get("gid")}/$state" }, "", "")
+        draw()
+        // O botão clicado foi redesenhado: o foco volta para ele.
+        if !c.id.is_empty() { Tela.run("focus", "#${c.id}", "", "") }
+        else if !c.set.is_empty() { Tela.run("focus", "#conteudo [data-set=\"${c.set}\"]", "", "") }
+        else { Tela.run("focus", "#conteudo [data-reset]", "", "") }
+    }
+}
+
+pub fn on_event(name: str, a: str, b: str, c: str) needs { Tela } {
+    match name {
+        "start" => start()
+        "reply" => on_reply(a, b, c)
+        "timer" => on_timer(a)
+        "click" => on_click(a)
+        "input" => { if a == "busca" { filter() } }
+        "enter" => first_found()
+        "hash" => open()
+        "scroll" => spy()
+        "resize" => { if on("pecas") { fit() } }
+        "visible" => { if on("gid") && now() > count("lido") + CICLO { refresh() } }
+        _ => ()
+    }
+}

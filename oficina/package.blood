@@ -1,0 +1,10 @@
+/// Ferramentas do projeto: monta dist/, sincroniza ./cache e serve o site no computador.
+Package {
+    name: "oficina"
+    src: "."
+    entry: "oficina.main"
+    deps: [
+        Dep { name: "cad", caps: [] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

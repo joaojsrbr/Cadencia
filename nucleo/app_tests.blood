@@ -1,0 +1,156 @@
+namespace cad
+
+// Uma tela de mentira: guarda em memória o que o site mandou fazer e responde ao que ele pergunta.
+
+priv fn slot(kind: str, key: str) -> str { "$kind/${key.replace("/", "_")}" }
+
+priv fn hold(kind: str, key: str, text: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(kind)?; std.sys.write_text(slot(kind, key), text)? } catch { _ => () }
+}
+
+priv fn kept(kind: str, key: str) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text(slot(kind, key))).ok() ?? "" }
+
+layer Tela.Fake: Tela needs { std.sys.Fs } {
+    fn run(op: str, a: str, b: str, c: str) {
+        if op == "hash" { hold("read", "hash", a) }
+        else if op == "fetch" { hold("log", "fetch", "${kept("log", "fetch")}$a\n") }
+        else if op == "unattr" { hold("attr", "$a $b", "") }
+        else if op == "attr" { hold("attr", "$a $b", "on:$c") }
+        else { hold(op, a, b) }
+    }
+    fn read(op: str, a: str) -> str {
+        if op == "get" { kept("set", a) }
+        else if op == "load" { kept("save", a) }
+        else if op == "clock" { "24/12/2026, 17:02" }
+        else { kept("read", op) }
+    }
+    fn num(target: str, what: str) -> f64 { if what == "now" { 1000000.0 } else { 0.0 } }
+}
+
+/// Um retrato da planilha e do Encore, em tests/dados.
+struct Shot { roles: str, weapons: str, echoes: str, html: str, hsin: str }
+
+priv fn fixture(name: str) -> str needs { std.sys.Fs } {
+    for dir in ["tests/dados", "../tests/dados"] {
+        if (try std.sys.Fs.read_text("$dir/$name")).ok() is .Some(t) { return t.clone() }
+    }
+    ""
+}
+
+priv fn shot() -> Shot needs { std.sys.Fs } {
+    Shot { roles: fixture("roles.json"), weapons: fixture("weapons.json"), echoes: fixture("echoes.json"), html: fixture("htmlview.html"), hsin: fixture("hsin.csv") }
+}
+
+priv fn atlas_of(d: Shot) -> Atlas { read_atlas(atlas_text(d.roles, d.weapons, d.echoes)) }
+
+const HSIN: str = "545700642"
+
+priv fn reply(topic: str, status: str, body: str) needs { Tela } { on_event("reply", "3|$topic|u", status, body) }
+
+/// Abre o site sem cache, na aba do Hsin.
+priv fn opened(d: Shot) needs { Tela, std.sys.Fs } {
+    hold("read", "hash", HSIN)
+    on_event("start", "", "", "")
+    reply("meta", "404", "")
+    reply("fonte:character", "200", d.roles)
+    reply("fonte:weapon", "200", d.weapons)
+    reply("fonte:echo", "200", d.echoes)
+    reply("abas", "200", d.html)
+    reply("aba:$HSIN", "200", d.hsin)
+}
+
+test "only character tabs reach the shelf" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    let html = d.html
+    let atlas = atlas_of(d)
+    let all = tabs_of(atlas, html)
+    assert all.len() == 26
+    let found = false
+    for t in all { if t.name == "XLY" { found = t.role.name == "Xiangli Yao" } }
+    assert found
+    assert shelf(all) == shelf(tabs_of(atlas, tabs_text(html)))
+}
+
+test "a real sheet becomes a page" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    let atlas = atlas_of(d)
+    let csv = std.bytes.of_str(d.hsin)
+    let html = page(atlas, "Hsin", csv, "")
+    assert html.contains("1.955.560") && html.contains("+281,1%") && html.contains("+16,3% no passo")
+    assert html.split("<h2>Sequências").len() == 2
+    assert !html.contains("NaN") && !html.contains("undefined")
+    assert page(atlas, "Hsin", csv, "d=1").contains("1.811.779</strong> de dano")
+    assert page(atlas, "Ninguém", csv, "").is_empty()
+    // Escolhas estranhas no endereço não derrubam a página.
+    assert !page(atlas, "Hsin", csv, "b1=999;m1=99;r0=99;d=9;k=7;x;=;b=").is_empty()
+}
+
+test "a broken sheet draws nothing" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    let atlas = atlas_of(d)
+    for bad in ["", "<html>limite</html>", "a,\"b", ",,,\n,,"] { assert page(atlas, "Hsin", std.bytes.of_str(bad), "").is_empty() }
+}
+
+test "the site opens, draws and answers a choice" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    provide { std.sys.MemFs, Tela.Fake } {
+        opened(d)
+        assert kept("html", "#lista").contains("Xiangli Yao")
+        assert kept("html", "#conteudo").contains("1.955.560")
+        assert kept("title", "Hsin | Cadência") == "" && kept("attr", "body data-element") == "on:Electro"
+        on_event("click", "{\"set\":\"d=1\"}", "", "")
+        assert kept("read", "hash") == "$HSIN/d=1"
+        assert page(atlas_of(d), "Hsin", std.bytes.of_str(d.hsin), get("escolhas")).contains("1.811.779</strong>")
+        assert kept("save", "cad2:aba:$HSIN").contains("Hsin")
+    }
+}
+
+test "a refused reading is tried again, then explained" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    provide { std.sys.MemFs, Tela.Fake } {
+        opened(d)
+        on_event("reply", "0|aba:$HSIN|url", "429", "")
+        assert kept("after", "1|aba:$HSIN|url") == "1400"
+        reply("aba:$HSIN", "200", "<html>limite</html>")
+        assert kept("text", "#estado").starts_with("Sem resposta da planilha. Mostrando a leitura")
+        assert kept("html", "#conteudo").contains("1.955.560")
+    }
+}
+
+test "syncing in the browser reads every tab and reports the ones that failed" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    provide { std.sys.MemFs, Tela.Fake } {
+        opened(d)
+        hold("read", "host", "exemplo.github.io")
+        on_event("click", "{\"id\":\"sincronizar\"}", "", "")
+        assert kept("attr", "#sincronizar disabled") == "on:"
+        for f in ["character", "weapon", "echo"] {
+            reply("fonte:$f", "200", if f == "character" { d.roles } else if f == "weapon" { d.weapons } else { d.echoes })
+        }
+        reply("abas", "200", d.html)
+        for t in tabs() { if t.gid == HSIN { reply("lote:${t.gid}", "429", "") } else { reply("lote:${t.gid}", "200", "v2,${t.gid}") } }
+        assert kept("text", "#estado").starts_with("25 abas sincronizadas às 17:02. 1 sem resposta")
+        assert kept("attr", "#sincronizar disabled") == ""
+        assert load("aba:$HSIN").v.contains("Hsin")
+    }
+}
+
+test "a project server that fails does not touch what was saved" {
+    let d = provide { std.sys.SystemFs } { shot() }
+    provide { std.sys.MemFs, Tela.Fake } {
+        opened(d)
+        hold("read", "host", "localhost")
+        on_event("click", "{\"id\":\"sincronizar\"}", "", "")
+        reply("servidor", "502", "nenhuma aba respondeu")
+        assert kept("text", "#estado").starts_with("A sincronização falhou")
+        assert load("aba:$HSIN").v.contains("Hsin")
+    }
+}
+
+test "search ignores case and Portuguese accents, and choices keep their shape" {
+    assert plain("  Calcário ção ") == "calcario cao"
+    assert with_choice("b1=2;d=1", "b1=3") == "b1=3;d=1"
+    assert with_choice("", "d=1") == "d=1"
+    assert without_choices("b1=2;b2=1;d=1", "b") == "d=1"
+    assert clean_choices("b1=2;<x>=1;d=a;k=1") == "b1=2;k=1"
+}

@@ -1,0 +1,37 @@
+/// Fronteira com o navegador: eventos entram por `cad_event`, ordens saem pelas três importações `js_*`.
+namespace tela
+
+extern service Js {
+    fn run(op: [u8], a: [u8], b: [u8], c: [u8]) = "js_do";
+    fn read(op: [u8], a: [u8], mut out: [u8]) -> u32 = "js_read";
+    fn num(target: [u8], what: [u8]) -> f64 = "js_num";
+}
+
+layer Browser: cad.Tela needs { Js } {
+    fn run(op: str, a: str, b: str, c: str) {
+        Js.run(std.bytes.of_str(op), std.bytes.of_str(a), std.bytes.of_str(b), std.bytes.of_str(c))
+    }
+
+    fn num(target: str, what: str) -> f64 { Js.num(std.bytes.of_str(target), std.bytes.of_str(what)) }
+
+    /// O navegador devolve o tamanho necessário; se não couber, a leitura repete com espaço.
+    fn read(op: str, a: str) -> str {
+        let o = std.bytes.of_str(op)
+        let k = std.bytes.of_str(a)
+        let size: u64 = 4096
+        loop {
+            let buf: Vec<u8> = Vec.filled(size, 0)
+            let n = Js.read(o, k, mut buf).to_u64()
+            if n <= size { return std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "" }
+            size = n
+        }
+        ""
+    }
+}
+
+priv fn text(b: [u8]) -> str { std.text.from_utf8_slice(b) ?? "" }
+
+@export("cad_event")
+pub fn event(name: [u8], a: [u8], b: [u8], c: [u8]) needs { Js } {
+    provide { Browser } { cad.on_event(text(name), text(a), text(b), text(c)) }
+}

@@ -1,0 +1,11 @@
+/// O módulo WebAssembly: liga o núcleo ao navegador.
+Package {
+    name: "tela"
+    src: "."
+    deps: [Dep { name: "cad", caps: [] }]
+    caps: []
+    ffi: Ffi {
+        symbols: ["js_*", "cad_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

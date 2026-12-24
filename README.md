@@ -15,21 +15,26 @@ Site: https://joaojsrbr.github.io/Cadencia/
 
 ## Como funciona
 
-Não há servidor. O navegador busca o CSV da aba e os JSON do Encore e entrega tudo ao Blood, compilado para WebAssembly, que lê as tabelas, faz as contas e devolve o HTML.
+O projeto só tem Blood e HTML. `web/index.html` é a estrutura da página, sem estilo nem script. O estilo, a lógica do site, o build, o servidor local, a sincronização e os testes são `.blood`.
+
+Não há servidor no site publicado. O navegador busca o CSV da aba e os JSON do Encore, e o Blood, compilado para WebAssembly, lê as tabelas, faz as contas e decide o que mudar na tela. Navegadores só ligam um WebAssembly por JavaScript: esse carregador fica em `nucleo/ponte.blood` e o build o coloca na página em `dist/`.
 
 | Arquivo | Função |
 |---|---|
-| `src/grade.blood` | CSV para tabelas, reconhecidas pelo cabeçalho |
-| `src/atlas.blood` | Índice do Encore e apelidos da planilha (`SK`, `XLY`, `CoV`) |
-| `src/pagina.blood` | Contas e HTML |
-| `src/web.blood` | Funções exportadas para o navegador |
-| `web/` | Página, estilo e cache do navegador |
-| `web/dados.js` | Leitura e sincronização das fontes, no navegador e no Node |
-| `scripts/` | Build, servidor local e gravação de `./cache` |
+| `nucleo/grade.blood` | CSV para tabelas, reconhecidas pelo cabeçalho |
+| `nucleo/atlas.blood` | Índice do Encore e apelidos da planilha (`SK`, `XLY`, `CoV`) |
+| `nucleo/pagina.blood` | Contas e HTML |
+| `nucleo/estilo.blood` | Estilo |
+| `nucleo/app.blood` | Comportamento: leitura, cache do navegador, busca, escolhas, sincronização |
+| `nucleo/ponte.blood` | Carregador do WebAssembly |
+| `tela/` | Fronteira entre o Blood e o navegador |
+| `oficina/` | Build, sincronização de `./cache` e servidor local |
+| `web/` | Estrutura da página e fontes |
+| `tests/dados/` | Retrato da planilha usado nos testes |
 
 ## Rodar
 
-Precisa do [Blood](https://blood-lang.org) 0.0.22, Clang 16+, `wasm-ld` (pacote `lld`; no Windows, vem no LLVM) e Node 20+.
+Precisa do [Blood](https://blood-lang.org) 0.0.22, Clang 16+, `wasm-ld` (pacote `lld`; no Windows, vem no LLVM). O npm só dá nome aos comandos.
 
 ```sh
 npm start

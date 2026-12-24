@@ -1,0 +1,194 @@
+/// `montar` prepara dist/ e `sincronizar` relê a planilha em ./cache.
+namespace oficina
+
+pub fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+pub fn main() -> u8 {
+    provide { http.Client.Host } {
+        let args = std.os.args()
+        let what = if args.len() > 0 { args[0].clone() } else { "" }
+        try {
+            match what {
+                "montar" => mount()?
+                "sincronizar" => {
+                    let done = sync()?
+                    log("ok: ${done.good} abas em ./cache")
+                    if done.bad.len() > 0 { log("sem resposta, leitura anterior mantida: ${std.text.join(done.bad, ", ")}") }
+                }
+                _ => fail Broken { why: "use montar ou sincronizar" }
+            }
+            0
+        } catch {
+            Broken { why } => {
+                log("erro: $why")
+                1
+            }
+            std.sys.IoError { path, kind } => {
+                log("erro: $path: $kind")
+                1
+            }
+            std.Malformed { .. } => {
+                log("erro: arquivo com texto inválido")
+                1
+            }
+        }
+    }
+}
+
+@derive(std.Show)
+pub struct Broken { pub why: str }
+
+// ── Montar o site ──────────────────────────────────────────────────────────
+
+/// web/index.html é só a estrutura: o estilo e o carregador, que moram no Blood, entram aqui.
+priv fn mount() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, Broken } {
+    let page = std.sys.Fs.read_text("web/index.html")?
+    if !page.contains("</head>") || !page.contains("</body>") { fail Broken { why: "web/index.html sem </head> ou </body>" } }
+    let full = page.replace("</head>", "<style>\n${cad.style()}</style>\n</head>")
+        .replace("</body>", "<script type=\"module\">\n${cad.loader()}</script>\n</body>")
+    if std.sys.Fs.exists("dist")? { std.sys.Fs.remove_tree("dist")? }
+    std.sys.Fs.make_dir_all("dist/fontes")?
+    std.sys.write_text("dist/index.html", full)?
+    std.sys.write_text("dist/.nojekyll", "")?
+    copy_files("web/fontes", "dist/fontes")?
+    publish()?
+    log("ok: dist/")
+}
+
+priv fn copy_files(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(from)? {
+        if e.kind == std.sys.FileKind.File { std.sys.Fs.write("$to/${e.name}", std.sys.Fs.read("$from/${e.name}")?)? }
+    }
+}
+
+/// Copia ./cache para dentro do site montado.
+priv fn publish() needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists("cache/meta.json")? || !std.sys.Fs.exists("dist")? { return }
+    if std.sys.Fs.exists("dist/cache")? { std.sys.Fs.remove_tree("dist/cache")? }
+    std.sys.Fs.make_dir_all("dist/cache/abas")?
+    copy_files("cache", "dist/cache")?
+    copy_files("cache/abas", "dist/cache/abas")?
+}
+
+// ── Sincronizar ────────────────────────────────────────────────────────────
+
+pub struct Done { pub good: u64, pub bad: Vec<str> }
+
+const ROUNDS: u64 = 4
+/// Leituras simultâneas: o Google limita rajadas.
+const TOGETHER: u64 = 4
+
+priv fn pause(round: u64) needs { std.sys.Clock } {
+    if round > 0 { std.sys.Clock.sleep(std.time.Duration { ns: (round * 1500000000).to_i64() }) }
+}
+
+/// Lê vários endereços de uma vez. O Google responde com um desvio, então são duas idas por rodada.
+priv fn read_all(urls: Vec<str>) -> Vec<Option<str>> needs { http.Client } {
+    let first: Vec<http.ClientRequest> = [http.ClientRequest.get(u) for u in urls]
+    let out: Vec<Option<str>> = []
+    let again: Vec<http.ClientRequest> = []
+    let slot: Vec<u64> = []
+    for r in http.Client.execute_all(first, TOGETHER) {
+        let got: Option<str> = .None
+        if r is .Ok(a) {
+            if a.status == 200 { got = (try a.text()).ok() }
+            else if a.status >= 300 && a.status < 400 {
+                if a.header("location") is .Some(to) {
+                    again.push(http.ClientRequest.get(to))
+                    slot.push(out.len())
+                }
+            }
+        }
+        out.push(move got)
+    }
+    if again.len() == 0 { return out }
+    let at = 0
+    for r in http.Client.execute_all(again, TOGETHER) {
+        if r is .Ok(a) { if a.status == 200 { out[slot[at]] = (try a.text()).ok() } }
+        at += 1
+    }
+    out
+}
+
+/// Insiste nos que faltaram. `good` diz se o texto serve.
+priv fn read_firm(urls: Vec<str>, good: str -> bool) -> Vec<Option<str>> needs { http.Client, std.sys.Clock } {
+    let out: Vec<Option<str>> = [Option<str>.None for _ in urls]
+    for round in 0..ROUNDS {
+        let left: Vec<u64> = []
+        for i in 0..urls.len() { if out[i].is_none() { left.push(i) } }
+        if left.len() == 0 { break }
+        pause(round)
+        let got = read_all([urls[i].clone() for i in left])
+        for k in 0..left.len() {
+            if got[k] is .Some(t) { if good(t) { out[left[k]] = .Some(t.clone()) } }
+        }
+    }
+    out
+}
+
+/// cache/meta.json guarda o índice, a lista e a hora de cada leitura; cache/abas/ tem um CSV por aba.
+pub fn sync() -> Done needs { http.Client, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, Broken } {
+    let base = read_firm(["${cad.ENCORE}character", "${cad.ENCORE}weapon", "${cad.ENCORE}echo", "${cad.PLANILHA}htmlview"],
+        { t => t.starts_with("{") || t.contains("items.push") })
+    let src: Vec<str> = []
+    for b in base { src.push(b.clone() ?? fail Broken { why: "o Encore ou a planilha não respondeu" }) }
+    let atlas = cad.atlas_text(src[0], src[1], src[2])
+    let short = cad.tabs_text(src[3])
+    let tabs = cad.tabs_of(cad.read_atlas(atlas), short)
+    if tabs.len() == 0 { fail Broken { why: "nenhum personagem na lista de abas" } }
+
+    // O gid vira nome de arquivo.
+    for tab in tabs { if !oficina.servidor.safe_name(tab.gid) { fail Broken { why: "a planilha trouxe uma aba com número estranho" } } }
+
+    let texts = read_firm([cad.tab_url(t.gid) for t in tabs], { t => !t.trim().starts_with("<") })
+    let t = (std.sys.Clock.wall().ns / 1000000).to_u64()
+    let bad: Vec<str> = []
+    for i in 0..tabs.len() { if texts[i].is_none() { bad.push(tabs[i].gid.clone()) } }
+    if bad.len() == tabs.len() { fail Broken { why: "nenhuma aba respondeu" } }
+
+    record("cache", cad.Meta { t, indice: atlas, abas: short, lidas: [] }, tabs, texts)?
+    publish()?
+    Done { good: tabs.len() - bad.len(), bad: move bad }
+}
+
+/// Grava a leitura em `dir`. Aba sem texto mantém o arquivo e a hora anteriores.
+priv fn record(dir: str, head: cad.Meta, tabs: Vec<cad.Tab>, texts: Vec<Option<str>>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/abas")?
+    let before = if std.sys.Fs.exists("$dir/meta.json")? { cad.read_meta((try std.sys.Fs.read_text("$dir/meta.json")).ok() ?? "") } else { Option<cad.Meta>.None }
+    let known: Vec<str> = []
+    let readings: Vec<cad.Reading> = []
+    for i in 0..tabs.len() {
+        let gid = tabs[i].gid.clone()
+        if texts[i] is .Some(text) {
+            std.sys.write_text("$dir/abas/$gid.csv", text)?
+            readings.push(cad.Reading { gid: gid.clone(), t: head.t })
+        } else if before is .Some(m) {
+            for r in m.lidas { if r.gid == gid { readings.push(r.clone()) } }
+        }
+        known.push("$gid.csv")
+    }
+    // Aba que saiu da planilha sai do cache.
+    for e in std.sys.Fs.list("$dir/abas")? {
+        if e.name.ends_with(".csv") && !known.contains(e.name) { std.sys.Fs.remove("$dir/abas/${e.name}")? }
+    }
+    let meta = cad.Meta { t: head.t, indice: head.indice.clone(), abas: head.abas.clone(), lidas: move readings }
+    std.sys.write_text("$dir/meta.json", std.json.encode(meta))?
+}
+
+priv fn stamp(t: u64) -> cad.Meta { cad.Meta { t, indice: "i", abas: "a", lidas: [] } }
+
+test "a tab that fails keeps its previous reading, and a removed tab leaves the cache" {
+    let all = cad.tabs_of(cad.read_atlas("R\t1\tHsin\tElectro\te\tRectifier\tw\th\nR\t2\tAalto\tAero\te\tPistols\tw\th\n"),
+        "items.push({name: \"Hsin\", pageUrl: \"\", gid: \"11\"});items.push({name: \"Aalto\", pageUrl: \"\", gid: \"22\"});")
+    assert all.len() == 2
+    provide { std.sys.MemFs } {
+        record("cache", stamp(100), all, [Option<str>.Some("v1,a"), Option<str>.Some("v1,b")])?
+        std.sys.write_text("cache/abas/999.csv", "aba removida")?
+        record("cache", stamp(200), all, [Option<str>.None, Option<str>.Some("v2,b")])?
+        let m = cad.read_meta(std.sys.Fs.read_text("cache/meta.json")?) ?? cad.Meta { t: 0, indice: "", abas: "", lidas: [] }
+        assert m.t == 200 && m.lidas.len() == 2 && m.lidas[0].t == 100 && m.lidas[1].t == 200
+        assert std.sys.Fs.read_text("cache/abas/${all[0].gid}.csv")? == "v1,a"
+        assert std.sys.Fs.read_text("cache/abas/${all[1].gid}.csv")? == "v2,b"
+        assert !std.sys.Fs.exists("cache/abas/999.csv")?
+    }
+}

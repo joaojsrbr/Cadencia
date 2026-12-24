@@ -1,0 +1,86 @@
+/// O carregador que o navegador exige para ligar um WebAssembly. Não decide nada: repassa eventos ao
+/// Blood e obedece às ordens dele. O build coloca este texto na página publicada.
+namespace cad
+
+pub fn loader() -> str { LOADER.clone() }
+
+const LOADER: str = """
+    const mem = new Map(), dec = new TextDecoder(), enc = new TextEncoder();
+    const q = s => document.querySelector(s);
+    let x;
+    const ler = (p, n) => dec.decode(new Uint8Array(x.memory.buffer, p, n));
+    function enviar(...textos) {
+      const bs = [0, 1, 2, 3].map(i => enc.encode(String(textos[i] ?? '')));
+      const ps = bs.map(b => {
+        const p = b.length ? x.blood_alloc(b.length, 16) >>> 0 : 0;
+        if (b.length && !p) throw new Error('memória insuficiente');
+        return p;
+      });
+      bs.forEach((b, i) => new Uint8Array(x.memory.buffer).set(b, ps[i]));
+      x.cad_event(...bs.flatMap((b, i) => [ps[i], b.length]));
+      ps.forEach((p, i) => p && x.blood_free(p, bs[i].length));
+    }
+    const fazer = {
+      set: (k, v) => mem.set(k, v),
+      save: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+      drop: p => { try { for (const k of Object.keys(localStorage)) if (k.startsWith(p)) localStorage.removeItem(k); } catch {} },
+      html: (s, v) => { q(s).innerHTML = v; },
+      outer: (s, v) => { q(s).outerHTML = v; },
+      text: (s, v) => { const e = q(s); if (e.textContent !== v) e.textContent = v; },
+      attr: (s, n, v) => q(s)?.setAttribute(n, v),
+      unattr: (s, n) => q(s)?.removeAttribute(n),
+      style: (s, n, v) => { const e = q(s); if (e) e.style[n] = v; },
+      image: (s, u) => { const i = new Image(); i.src = u; i.decode().then(() => { const e = q(s); if (e) { e.src = u; e.classList.add('full'); } }, () => {}); },
+      show: (s, how) => q(s)?.scrollIntoView(how === 'near' ? { block: 'nearest', inline: 'center' } : { behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }),
+      side: (s, v) => { const e = q(s); if (e) e.scrollLeft = +v; },
+      top: () => scrollTo(0, 0),
+      focus: s => q(s)?.focus({ preventScroll: true }),
+      title: t => { document.title = t; },
+      hash: h => history.replaceState(null, '', '#' + h),
+      fetch: (t, m, u) => fetch(u, { method: m, cache: 'no-cache', signal: AbortSignal.timeout(m === 'POST' ? 120000 : 20000) })
+        .then(async r => [r.status, await r.text()]).catch(() => [0, '']).then(([s, b]) => enviar('reply', t, s, b)),
+      after: (t, ms) => setTimeout(() => enviar('timer', t), +ms),
+    };
+    const dizer = {
+      get: k => mem.get(k) ?? '',
+      load: k => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } },
+      value: s => q(s)?.value ?? '',
+      hash: () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } },
+      host: () => location.hostname,
+      clock: t => new Date(+t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    };
+    const medir = (s, w) => {
+      if (w === 'now') return Date.now();
+      if (w === 'hidden') return +document.hidden;
+      if (w === 'rest') return document.documentElement.scrollHeight - innerHeight - scrollY;
+      const e = q(s);
+      if (!e) return NaN;
+      if (w === 'top') return e.getBoundingClientRect().top;
+      return w === 'fontSize' ? parseFloat(getComputedStyle(e).fontSize) : e[w];
+    };
+    const env = {
+      js_do: (o, on, a, an, b, bn, c, cn) => { fazer[ler(o, on)](ler(a, an), ler(b, bn), ler(c, cn)); },
+      js_read: (o, on, a, an, p, n) => {
+        const t = enc.encode(dizer[ler(o, on)](ler(a, an)));
+        if (t.length <= n) new Uint8Array(x.memory.buffer).set(t, p);
+        return t.length;
+      },
+      js_num: (s, sn, w, wn) => medir(ler(s, sn), ler(w, wn)),
+    };
+    x = (await WebAssembly.instantiate(await (await fetch('cadencia.wasm')).arrayBuffer(), { env })).instance.exports;
+    x.__wasm_call_ctors?.();
+    document.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (b) enviar('click', JSON.stringify({ id: b.id, ...b.dataset }));
+    });
+    document.addEventListener('input', e => enviar('input', e.target.id));
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'busca') enviar('enter'); });
+    document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.classList.add('broken'); }, true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) enviar('visible'); });
+    addEventListener('hashchange', () => enviar('hash'));
+    const quadro = nome => { let id = 0; return () => { id ||= requestAnimationFrame(() => { id = 0; enviar(nome); }); }; };
+    addEventListener('scroll', quadro('scroll'), { passive: true });
+    addEventListener('resize', quadro('resize'));
+    document.fonts.addEventListener('loadingdone', quadro('resize'));
+    enviar('start');
+    """

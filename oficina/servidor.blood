@@ -1,0 +1,85 @@
+/// Serve o site no computador. Fica fora de `oficina.main` porque o Windows trava o executável aberto,
+/// e dá para compilar e sincronizar com o servidor ligado.
+namespace oficina.servidor
+
+const PORT: u16 = 8000
+
+pub fn main() -> u8 {
+    provide { http.Client.Host, Site } {
+        try {
+            if !std.sys.Fs.exists("cache/meta.json")? {
+                oficina.log("primeira sincronização da planilha em ./cache…")
+                try { let _ = oficina.sync()? } catch { _ => oficina.log("sem cache por enquanto: o site lê a planilha no navegador") }
+            }
+            oficina.log("http://localhost:$PORT")
+            http.serve(PORT)?
+            0
+        } catch {
+            _ => {
+                oficina.log("erro: não deu para abrir a porta $PORT. Outro servidor já está usando?")
+                1
+            }
+        }
+    }
+}
+
+pub fn mime(name: str) -> str {
+    if name.ends_with(".html") { "text/html; charset=utf-8" }
+    else if name.ends_with(".json") { "application/json" }
+    else if name.ends_with(".csv") { "text/csv; charset=utf-8" }
+    else if name.ends_with(".wasm") { "application/wasm" }
+    else if name.ends_with(".woff2") { "font/woff2" }
+    else { "text/plain; charset=utf-8" }
+}
+
+/// Só nomes simples: letras, números, hífen e ponto. Nada que saia da pasta.
+pub fn safe_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with(".") || name.contains("..") { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn send(path: str) -> http.Response needs { std.sys.Fs } {
+    try { http.Response.bytes(200, std.sys.Fs.read("dist/$path")?).with_content_type(mime(path)).with_header("Cache-Control", "no-cache") }
+    catch { std.sys.IoError { .. } => http.Response.text(404, "não encontrado") }
+}
+
+layer Site: http.App needs { std.sys.Fs, http.Client, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/{file}", 1)?
+        b.add(.Get, "/fontes/{file}", 2)?
+        b.add(.Get, "/cache/{file}", 3)?
+        b.add(.Get, "/cache/abas/{file}", 4)?
+        b.add(.Post, "/api/sincronizar", 5)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        if req.route_id == 0 { return send("index.html") }
+        if req.route_id == 5 {
+            // Só a própria página pode pedir: outros sites abertos no navegador não disparam leituras.
+            if (req.header("origin") ?? "") != "http://${req.header("host") ?? "?"}" { return http.Response.text(403, "recusado") }
+            return try {
+                oficina.sync()?
+                send("cache/meta.json")
+            } catch {
+                oficina.Broken { why } => http.Response.text(502, why.clone())
+                std.sys.IoError { path, .. } => http.Response.text(502, "falha ao gravar $path")
+            }
+        }
+        let name = req.param(0) ?? ""
+        if !safe_name(name) { return http.Response.text(404, "não encontrado") }
+        let dir = match req.route_id { 2 => "fontes/", 3 => "cache/", 4 => "cache/abas/", _ => "" }
+        send("$dir$name")
+    }
+}
+
+test "file names cannot leave the folder" {
+    assert safe_name("545700642.csv") && safe_name("manrope-ext.woff2")
+    assert !safe_name("../package.json") && !safe_name("..") && !safe_name("a/b") && !safe_name("a\\b") && !safe_name("")
+}

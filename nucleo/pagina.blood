@@ -242,16 +242,16 @@ priv fn damage_view(s: Sheet, state: str) -> DamageView {
 }
 
 /// Atalhos para as seções que esta página tem de fato.
-priv fn sections(mut out: str, s: Sheet, body: str) {
+priv fn sections(s: Sheet, parts: Vec<Part>) -> str {
     let ids: Vec<str> = []
     let names: Vec<str> = []
-    if body.contains("id=\"espectro\"") {
+    if has_part(parts, "espectro") {
         ids.push("espectro")
         names.push("Dano")
     }
     for k in [Kind.Team, Kind.Sequence, Kind.Weapon, Kind.Set] {
         for i in 0..s.blocks.len() {
-            if s.blocks[i].kind != k || !body.contains("id=\"bloco-$i\"") { continue }
+            if s.blocks[i].kind != k || !has_part(parts, "bloco-$i") { continue }
             ids.push("bloco-$i")
             names.push(heading(k))
             break
@@ -260,15 +260,16 @@ priv fn sections(mut out: str, s: Sheet, body: str) {
     let tail_ids: Vec<str> = ["atributos", "substatus", "rotacao", "notas"]
     let tail: Vec<str> = ["Atributos", "Substatus", "Rotação", "Notas"]
     for i in 0..tail.len() {
-        if body.contains("id=\"${tail_ids[i]}\"") {
+        if has_part(parts, tail_ids[i]) {
             ids.push(tail_ids[i].clone())
             names.push(tail[i].clone())
         }
     }
-    if ids.len() < 2 { return }
-    out.push("<nav id=\"secoes\" class=\"sections\" aria-label=\"Seções\">")
+    if ids.len() < 2 { return "" }
+    let out = "<nav id=\"secoes\" class=\"sections\" aria-label=\"Seções\">"
     for i in 0..ids.len() { out.push("<button data-go=\"${ids[i]}\">${names[i]}</button>") }
     out.push("</nav>")
+    out
 }
 
 priv fn spectrum(mut out: str, s: Sheet, state: str) {
@@ -576,54 +577,108 @@ pub fn tab_variant(tab: str, r: Role) -> str {
     rest.replace("  ", " ").clone()
 }
 
-pub fn page(a: Atlas, tab: str, csv_text: [u8], state: str) -> str {
-    let .Some(me) = role_index(a, tab) else { return "" }
+/// Um pedaço da página que pode ser trocado sozinho. `within` é o id do elemento que o envolve.
+pub struct Part { pub id: str, pub within: str, pub html: str }
+
+priv fn has_part(parts: Vec<Part>, id: str) -> bool {
+    for p in parts { if p.id == id { return true } }
+    false
+}
+
+priv fn keep(mut parts: Vec<Part>, id: str, within: str, move html: str) {
+    if !html.is_empty() { parts.push(Part { id: id.clone(), within: within.clone(), html: move html }) }
+}
+
+pub fn page_parts(a: Atlas, tab: str, csv_text: [u8], state: str) -> Vec<Part> {
+    let .Some(me) = role_index(a, tab) else { return [] }
     let s = read_sheet(csv_text)
-    if s.blocks.len() == 0 { return "" }
+    if s.blocks.len() == 0 { return [] }
     let r = a.roles[me].clone()
-    let out = ""
     let extra = tab_variant(tab, r)
-    out.push("<header id=\"topo\" class=\"hero\"><div class=\"title\" id=\"nome\"><h1>${esc(r.name)}</h1>")
-    if !extra.is_empty() { out.push("<p class=\"variant\">${esc(extra)}</p>") }
-    out.push("<ul class=\"facts\"><li>${icon(r.element_icon, "glyph")}${esc(r.element)}</li><li>${icon(r.weapon_icon, "glyph")}${esc(r.weapon)}</li>")
+    let top: Vec<Part> = []
+    let title = "<div class=\"title\" id=\"nome\"><h1>${esc(r.name)}</h1>"
+    if !extra.is_empty() { title.push("<p class=\"variant\">${esc(extra)}</p>") }
+    title.push("<ul class=\"facts\"><li>${icon(r.element_icon, "glyph")}${esc(r.element)}</li><li>${icon(r.weapon_icon, "glyph")}${esc(r.weapon)}</li>")
     let ver = s.version.find("Ver") ?? s.version.len()
     if ver < s.version.len() {
         let beta = if s.version.contains("Beta") { "Cálculo beta" } else { "Cálculo" }
-        out.push("<li>$beta ${esc(s.version[ver + 3..s.version.len()].trim())}</li>")
+        title.push("<li>$beta ${esc(s.version[ver + 3..s.version.len()].trim())}</li>")
     }
-    out.push("</ul></div><div class=\"disc\" id=\"disco\"><img class=\"art\" data-art=\"${esc(r.id)}\" src=\"${esc(r.head)}\" alt=\"\"></div>")
+    title.push("</ul></div>")
+    keep(mut top, "nome", "topo", move title)
+    keep(mut top, "disco", "topo", "<div class=\"disc\" id=\"disco\"><img class=\"art\" data-art=\"${esc(r.id)}\" src=\"${esc(r.head)}\" alt=\"\"></div>")
     let damage = ""
     spectrum(mut damage, s, state)
-    out.push("$damage</header>")
-    let body = ""
-    for i in 0..s.blocks.len() { if s.blocks[i].kind == Kind.Team { teams(mut body, s, a, s.blocks[i], i, me, state) } }
-    body.push("<div class=\"pair\" id=\"comparacoes\">")
+    keep(mut top, "espectro", "topo", move damage)
+
+    let body: Vec<Part> = []
+    for i in 0..s.blocks.len() {
+        if s.blocks[i].kind != Kind.Team { continue }
+        let html = ""
+        teams(mut html, s, a, s.blocks[i], i, me, state)
+        keep(mut body, "bloco-$i", "", move html)
+    }
     for i in 0..s.blocks.len() {
         let b = s.blocks[i].clone()
         if b.kind != Kind.Sequence && b.kind != Kind.Weapon && b.kind != Kind.Set { continue }
         let twin = false
         for j in 0..i { if repeats(s.blocks[j], b) { twin = true } }
-        if !twin { compare(mut body, a, b, i, me, state) }
+        if twin { continue }
+        let html = ""
+        compare(mut html, a, b, i, me, state)
+        keep(mut body, "bloco-$i", "comparacoes", move html)
     }
-    body.push("</div>")
-    stats(mut body, s)
-    substats(mut body, s, state)
-    rotations(mut body, s)
+    let table = ""
+    stats(mut table, s)
+    keep(mut body, "atributos", "", move table)
+    let desk = ""
+    substats(mut desk, s, state)
+    keep(mut body, "substatus", "", move desk)
+    let order = ""
+    rotations(mut order, s)
+    keep(mut body, "rotacao", "", move order)
     if s.notes.len() > 0 {
-        body.push("<section id=\"notas\" class=\"notes\"><header><h2>Notas de quem calculou</h2></header>")
-        for n in s.notes { body.push("<p>${esc(n)}</p>") }
-        body.push("</section>")
+        let html = "<section id=\"notas\" class=\"notes\"><header><h2>Notas de quem calculou</h2></header>"
+        for n in s.notes { html.push("<p>${esc(n)}</p>") }
+        html.push("</section>")
+        keep(mut body, "notas", "", move html)
     }
-    sections(mut out, s, "$damage$body")
-    out.push(body)
+
+    let all: Vec<Part> = top.clone()
+    for p in body { all.push(p.clone()) }
+    let nav = sections(s, all)
+    let out = move top
+    keep(mut out, "secoes", "", move nav)
+    for p in body { out.push(p.clone()) }
     out
 }
 
+/// A página inteira, com os elementos que envolvem as peças.
+pub fn join_parts(parts: Vec<Part>) -> str {
+    let out = ""
+    let open = ""
+    for p in parts {
+        if p.within != open {
+            if open == "topo" { out.push("</header>") } else if open == "comparacoes" { out.push("</div>") }
+            if p.within == "topo" { out.push("<header id=\"topo\" class=\"hero\">") } else if p.within == "comparacoes" { out.push("<div class=\"pair\" id=\"comparacoes\">") }
+            open = p.within.clone()
+        }
+        out.push(p.html)
+    }
+    if open == "topo" { out.push("</header>") } else if open == "comparacoes" { out.push("</div>") }
+    out
+}
+
+pub fn page(a: Atlas, tab: str, csv_text: [u8], state: str) -> str { join_parts(page_parts(a, tab, csv_text, state)) }
+
 priv fn js_text(s: str) -> str { s.replace("\\x27", "'").replace("\\x26", "&").replace("\\/", "/").replace("\\\"", "\"") }
 
+/// Uma aba de personagem da planilha.
+pub struct Tab { pub gid: str, pub name: str, pub extra: str, pub role: Role }
+
 /// Lê a lista de abas do HTML público da planilha e devolve só as de personagens.
-pub fn roster(a: Atlas, html: str) -> str {
-    let out = ""
+pub fn tabs_of(a: Atlas, html: str) -> Vec<Tab> {
+    let out: Vec<Tab> = []
     let at = 0
     loop {
         let start = html.find_from("items.push({name: \"", at) ?? html.len()
@@ -637,12 +692,50 @@ pub fn roster(a: Atlas, html: str) -> str {
         at = gend
         let name = js_text(html[from..stop].clone())
         if name.contains("Guide") || name.contains("Compilation") { continue }
-        let gid = html[g + 8..gend].clone()
         if role_index(a, name) is .Some(i) {
             let r = a.roles[i].clone()
             let extra = tab_variant(name, r)
-            let small = if extra.is_empty() { "" } else { "<small>${esc(extra)}</small>" }
-            out.push("<a href=\"#${esc(gid)}\" data-gid=\"${esc(gid)}\" data-tab=\"${esc(name)}\" data-element=\"${esc(r.element)}\"><img src=\"${esc(r.head)}\" alt=\"\" loading=\"lazy\" width=\"44\" height=\"44\"><span>${esc(r.name)}$small</span></a>")
+            out.push(Tab { gid: html[g + 8..gend].clone(), name: move name, extra: move extra, role: move r })
+        }
+    }
+    out
+}
+
+/// Só o trecho das abas, para o cache não guardar a página inteira do Google.
+pub fn tabs_text(html: str) -> str {
+    let out = ""
+    let at = 0
+    loop {
+        let start = html.find_from("items.push({", at) ?? html.len()
+        if start >= html.len() { break }
+        let stop = html.find_from("});", start) ?? html.len()
+        if stop >= html.len() { break }
+        at = stop + 3
+        out.push(html[start..at])
+    }
+    out
+}
+
+pub fn shelf(tabs: Vec<Tab>) -> str {
+    let out = ""
+    for t in tabs {
+        let small = if t.extra.is_empty() { "" } else { "<small>${esc(t.extra)}</small>" }
+        out.push("<a href=\"#${esc(t.gid)}\" data-gid=\"${esc(t.gid)}\" data-element=\"${esc(t.role.element)}\"><img src=\"${esc(t.role.head)}\" alt=\"\" loading=\"lazy\" width=\"44\" height=\"44\"><span>${esc(t.role.name)}$small</span></a>")
+    }
+    out
+}
+
+/// Um botão por elemento, em ordem alfabética.
+pub fn element_buttons(tabs: Vec<Tab>, on: str) -> str {
+    let names: Vec<str> = []
+    for t in tabs { if !names.contains(t.role.element) { names.push(t.role.element.clone()) } }
+    names.sort()
+    let out = ""
+    for n in names {
+        for t in tabs {
+            if t.role.element != n { continue }
+            out.push("<button data-el=\"${esc(n)}\" aria-pressed=\"${if n == on { "true" } else { "false" }}\" aria-label=\"${esc(n)}\" title=\"${esc(n)}\"><img alt=\"\" width=\"22\" height=\"22\" src=\"${esc(t.role.element_icon)}\"></button>")
+            break
         }
     }
     out
