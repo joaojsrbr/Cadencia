@@ -221,21 +221,112 @@ priv fn variant_names(s: Sheet, n: u64) -> Vec<str> {
     [("Cálculo ${i + 1}") for i in 0..n]
 }
 
-priv fn spectrum(mut out: str, s: Sheet, state: str) {
+struct DamageView { pub pool: Vec<u64>, pub by: u64, pub pick: u64, pub both: bool }
+
+/// Qual tabela de dano as escolhas apontam: por tipo ou por talento, e em que variante.
+priv fn damage_view(s: Sheet, state: str) -> DamageView {
     let kinds: Vec<u64> = []
     let nodes: Vec<u64> = []
     for i in 0..s.blocks.len() {
         if s.blocks[i].kind != Kind.Damage || damage_total(s.blocks[i]) <= 0.0 { continue }
         if is_talent(s.blocks[i]) { nodes.push(i) } else { kinds.push(i) }
     }
-    if kinds.len() == 0 && nodes.len() == 0 { return }
     let by = choice(state, "k") ?? 0
     if kinds.len() == 0 { by = 1 }
     if nodes.len() == 0 { by = 0 }
+    let both = kinds.len() > 0 && nodes.len() > 0
     let pool = if by == 1 { nodes.clone() } else { kinds.clone() }
     let pick = choice(state, "d") ?? 0
     if pick >= pool.len() { pick = 0 }
-    let d = s.blocks[pool[pick]].clone()
+    DamageView { pool: move pool, by, pick, both }
+}
+
+priv fn fact(mut out: str, to: str, label: str, big: str, small: str) {
+    out.push("<li><button data-go=\"$to\"><span>${esc(label)}</span><strong>${esc(big)}</strong><small>${esc(small)}</small></button></li>")
+}
+
+/// As respostas curtas antes dos detalhes. Cada uma leva à seção de onde saiu.
+priv fn summary(mut out: str, s: Sheet, state: str) {
+    let facts = ""
+    let w = damage_view(s, state)
+    if w.pool.len() > 0 {
+        let d = s.blocks[w.pool[w.pick]].clone()
+        let sum = 0.0
+        let top = 0.0
+        let name = ""
+        for r in d.rows {
+            let v = number(r[1]) ?? 0.0
+            if r[0].starts_with("Total") || v <= 0.0 { continue }
+            sum += v
+            if v > top {
+                top = v
+                name = damage_name(r[0])
+            }
+        }
+        let names = variant_names(s, w.pool.len())
+        fact(mut facts, "espectro", "Dano por rotação", whole(damage_total(d)), if w.pool.len() > 1 { names[w.pick].clone() } else { "cálculo da planilha" })
+        if sum > 0.0 { fact(mut facts, "espectro", "Maior fonte", "${dec(top / sum * 100.0, 1)}%", name) }
+    }
+    for i in 0..s.blocks.len() {
+        let b = s.blocks[i].clone()
+        let cols = metrics(b)
+        if b.kind != Kind.Team || cols.len() == 0 { continue }
+        let on = choice(state, "m$i") ?? 0
+        if on >= cols.len() { on = 0 }
+        let best = 0
+        for r in 0..b.rows.len() { if value(b, r, cols[on]) > value(b, best, cols[on]) { best = r } }
+        fact(mut facts, "bloco-$i", "Melhor equipe", whole(value(b, best, cols[on])), b.rows[best][0])
+        break
+    }
+    for i in 0..s.blocks.len() {
+        let b = s.blocks[i].clone()
+        let cols = metrics(b)
+        if b.kind != Kind.Sequence || cols.len() == 0 { continue }
+        let on = choice(state, "m$i") ?? 0
+        if on >= cols.len() { on = 0 }
+        let last = 0
+        for r in 0..b.rows.len() { if value(b, r, cols[on]) > 0.0 { last = r } }
+        let first = value(b, 0, cols[on])
+        if last > 0 && first > 0.0 { fact(mut facts, "bloco-$i", "Investimento máximo", delta(value(b, last, cols[on]), first), "${b.rows[0][0]} → ${b.rows[last][0]}") }
+        break
+    }
+    if !facts.is_empty() { out.push("<ul id=\"resumo\" class=\"summary\">$facts</ul>") }
+}
+
+/// Atalhos para as seções que esta página tem de fato.
+priv fn sections(mut out: str, s: Sheet, body: str) {
+    let ids: Vec<str> = []
+    let names: Vec<str> = []
+    if body.contains("id=\"espectro\"") {
+        ids.push("espectro")
+        names.push("Dano")
+    }
+    for k in [Kind.Team, Kind.Sequence, Kind.Weapon, Kind.Set] {
+        for i in 0..s.blocks.len() {
+            if s.blocks[i].kind != k || !body.contains("id=\"bloco-$i\"") { continue }
+            ids.push("bloco-$i")
+            names.push(heading(k))
+            break
+        }
+    }
+    let tail_ids: Vec<str> = ["atributos", "substatus", "rotacao", "notas"]
+    let tail: Vec<str> = ["Atributos", "Substatus", "Rotação", "Notas"]
+    for i in 0..tail.len() {
+        if body.contains("id=\"${tail_ids[i]}\"") {
+            ids.push(tail_ids[i].clone())
+            names.push(tail[i].clone())
+        }
+    }
+    if ids.len() < 2 { return }
+    out.push("<nav id=\"secoes\" class=\"sections\" aria-label=\"Seções\">")
+    for i in 0..ids.len() { out.push("<button data-go=\"${ids[i]}\">${names[i]}</button>") }
+    out.push("</nav>")
+}
+
+priv fn spectrum(mut out: str, s: Sheet, state: str) {
+    let w = damage_view(s, state)
+    if w.pool.len() == 0 { return }
+    let d = s.blocks[w.pool[w.pick]].clone()
     let total = damage_total(d)
 
     let names: Vec<str> = []
@@ -253,22 +344,26 @@ priv fn spectrum(mut out: str, s: Sheet, state: str) {
     for v in vals { sum += v }
 
     out.push("<section id=\"espectro\" class=\"spectrum\"><header><h2>De onde vem o dano</h2><div class=\"controls\">")
-    if kinds.len() > 0 && nodes.len() > 0 {
-        switcher(mut out, "k", ["Por tipo", "Por talento"], if by == 1 { 1 } else { 0 }, "Agrupar dano")
+    if w.both {
+        switcher(mut out, "k", ["Por tipo", "Por talento"], if w.by == 1 { 1 } else { 0 }, "Agrupar dano")
     }
-    switcher(mut out, "d", variant_names(s, pool.len()), pick, "Variante do cálculo")
+    switcher(mut out, "d", variant_names(s, w.pool.len()), w.pick, "Variante do cálculo")
     out.push("</div></header>")
-    out.push("<p class=\"total\"><strong>${whole(total)}</strong> de dano por rotação. Cada traço vale ${whole(sum / TICKS.to_f64())}.</p>")
+    out.push("<p class=\"total\"><strong>${whole(total)}</strong> de dano por rotação. Cada traço vale ${whole(sum / TICKS.to_f64())}; os mais longos marcam 10%.</p>")
     out.push("<div class=\"ticks\" aria-hidden=\"true\">")
+    let at: u64 = 0
     for i in 0..names.len() {
         if ticks[i] == 0 { continue }
-        out.push("<div class=\"band\" data-band=\"$i\" style=\"--n:${ticks[i]};--h:${css(0.28 + 0.72 * vals[i] / top)}\">")
-        for _ in 0..ticks[i] { out.push("<i></i>") }
+        out.push("<div class=\"band${if vals[i] == top { " top" } else { "" }}\" data-band=\"$i\" style=\"--n:${ticks[i]}\">")
+        for _ in 0..ticks[i] {
+            out.push(if at % 12 == 0 { "<i class=\"ten\"></i>" } else { "<i></i>" })
+            at += 1
+        }
         out.push("</div>")
     }
     out.push("</div><ul class=\"bands\">")
     for i in 0..names.len() {
-        out.push("<li data-band=\"$i\"><span>${esc(names[i])}</span><b>${dec(vals[i] / sum * 100.0, 1)}%</b><em>${whole(vals[i])}</em></li>")
+        out.push("<li${if vals[i] == top { " class=\"top\"" } else { "" }} data-band=\"$i\"><span>${esc(names[i])}</span><b>${dec(vals[i] / sum * 100.0, 1)}%</b><em>${whole(vals[i])}</em></li>")
     }
     out.push("</ul></section>")
 }
@@ -326,7 +421,7 @@ priv fn compare(mut out: str, a: Atlas, b: Block, at: u64, me: u64, state: str) 
     let wide = if b.kind == Kind.Sequence { " steps" } else { "" }
     out.push("<section id=\"bloco-$at\" class=\"compare$wide\">")
     block_head(mut out, b, at, cols, on)
-    out.push("<div class=\"rows\">")
+    out.push("<div class=\"rows\" style=\"--b:${css(bv / top)}\">")
     for r in 0..b.rows.len() {
         let v = value(b, r, col)
         if v <= 0.0 { continue }
@@ -342,7 +437,7 @@ priv fn compare(mut out: str, a: Atlas, b: Block, at: u64, me: u64, state: str) 
         out.push("<span class=\"name\">${esc(shown)}</span>")
         out.push("<span class=\"track\"><span class=\"bar\" style=\"--w:${css(v / top)}\"></span></span>")
         out.push("<span class=\"num\">${whole(v)}</span>")
-        out.push("<span class=\"pct\">${if r == base { "base" } else { delta(v, bv) }}</span>")
+        out.push("<span class=\"pct${if v > bv { " up" } else { "" }}\">${if r == base { "base" } else { delta(v, bv) }}</span>")
         if b.kind == Kind.Sequence {
             out.push("<span class=\"gain\">${step_gain(b, r, col)}</span>")
         }
@@ -381,7 +476,8 @@ priv fn teams(mut out: str, s: Sheet, a: Atlas, b: Block, at: u64, me: u64, stat
         out.push("<li class=\"${if i == mine { "mine" } else { "s$i" }}\">${esc(name)}</li>")
     }
     if end > 1 { out.push("<li class=\"rest\">Quebra e outros</li>") }
-    out.push("</ul><div class=\"rows\">")
+    out.push("<li class=\"mark\">Total da equipe base</li>")
+    out.push("</ul><div class=\"rows\" style=\"--b:${css(bv / top)}\">")
     for r in 0..b.rows.len() {
         let v = value(b, r, col)
         if v <= 0.0 { continue }
@@ -397,7 +493,7 @@ priv fn teams(mut out: str, s: Sheet, a: Atlas, b: Block, at: u64, me: u64, stat
             let name = if i == mine { a.roles[me].name.clone() } else { b.head[i].replace("Slot", "Posição") }
             out.push("<span class=\"${if i == mine { "mine" } else { "s$i" }}\" style=\"--p:${css(part / v)}\" title=\"${esc(name)}: ${whole(part)}\"></span>")
         }
-        out.push("</span></span><span class=\"num\">${whole(v)}</span><span class=\"pct\">${if r == base { "base" } else { delta(v, bv) }}</span></button>")
+        out.push("</span></span><span class=\"num\">${whole(v)}</span><span class=\"pct${if v > bv { " up" } else { "" }}\">${if r == base { "base" } else { delta(v, bv) }}</span></button>")
     }
     out.push("</div>")
     block_notes(mut out, b)
@@ -536,25 +632,29 @@ pub fn page(a: Atlas, tab: str, csv_text: [u8], state: str) -> str {
         out.push("<li>$beta ${esc(s.version[ver + 3..s.version.len()].trim())}</li>")
     }
     out.push("</ul></div><img class=\"art\" data-art=\"${esc(r.id)}\" src=\"${esc(r.head)}\" alt=\"\"></header>")
-    spectrum(mut out, s, state)
-    for i in 0..s.blocks.len() { if s.blocks[i].kind == Kind.Team { teams(mut out, s, a, s.blocks[i], i, me, state) } }
-    out.push("<div class=\"pair\" id=\"comparacoes\">")
+    summary(mut out, s, state)
+    let body = ""
+    spectrum(mut body, s, state)
+    for i in 0..s.blocks.len() { if s.blocks[i].kind == Kind.Team { teams(mut body, s, a, s.blocks[i], i, me, state) } }
+    body.push("<div class=\"pair\" id=\"comparacoes\">")
     for i in 0..s.blocks.len() {
         let b = s.blocks[i].clone()
         if b.kind != Kind.Sequence && b.kind != Kind.Weapon && b.kind != Kind.Set { continue }
         let twin = false
         for j in 0..i { if repeats(s.blocks[j], b) { twin = true } }
-        if !twin { compare(mut out, a, b, i, me, state) }
+        if !twin { compare(mut body, a, b, i, me, state) }
     }
-    out.push("</div>")
-    stats(mut out, s)
-    substats(mut out, s, state)
-    rotations(mut out, s)
+    body.push("</div>")
+    stats(mut body, s)
+    substats(mut body, s, state)
+    rotations(mut body, s)
     if s.notes.len() > 0 {
-        out.push("<section id=\"notas\" class=\"notes\"><header><h2>Notas de quem calculou</h2></header>")
-        for n in s.notes { out.push("<p>${esc(n)}</p>") }
-        out.push("</section>")
+        body.push("<section id=\"notas\" class=\"notes\"><header><h2>Notas de quem calculou</h2></header>")
+        for n in s.notes { body.push("<p>${esc(n)}</p>") }
+        body.push("</section>")
     }
+    sections(mut out, s, body)
+    out.push(body)
     out
 }
 

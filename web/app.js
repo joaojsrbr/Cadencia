@@ -89,6 +89,7 @@ function desenhar() {
     const volta = (id && $(id)) || (alvo && main.querySelector(`[data-set="${alvo}"]`));
     volta?.focus({ preventScroll: true });
   }
+  seguir();
 }
 function trocar(velho, novo) {
   const a = [...velho.children], b = [...novo.children];
@@ -98,6 +99,29 @@ function trocar(velho, novo) {
     if (a[i].dataset.html !== x.outerHTML && a[i].outerHTML !== x.outerHTML && x.id !== 'topo') a[i].replaceWith(x);
   });
 }
+
+// ── Atalhos de seção: marca a que está na tela ──
+let secoes = [];
+function seguir() {
+  secoes = [...main.querySelectorAll('.sections [data-go]')].map(b => [b, $(b.dataset.go)]);
+  marcarSecao();
+}
+function marcarSecao() {
+  if (!secoes.length) return;
+  const fim = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  // A ordem na tela pode diferir da ordem dos atalhos, então vale a última seção que passou do topo.
+  const passou = secoes.filter(([, s]) => s.getBoundingClientRect().top < 140).sort((a, b) => a[1].getBoundingClientRect().top - b[1].getBoundingClientRect().top);
+  const ativa = (fim && scrollY > 0 ? secoes.at(-1) : passou.at(-1))?.[0];
+  for (const [b] of secoes) {
+    if (b === ativa) {
+      if (b.hasAttribute('aria-current')) continue;
+      b.setAttribute('aria-current', 'true');
+      const n = b.parentElement;
+      n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2;
+    } else b.removeAttribute('aria-current');
+  }
+}
+addEventListener('scroll', () => requestAnimationFrame(marcarSecao), { passive: true });
 
 // ── Arte grande do personagem (o endereço só existe na ficha completa) ──
 async function arte() {
@@ -224,6 +248,8 @@ async function sincronizarTudo() {
 
 // ── Interação ──
 main.addEventListener('click', e => {
+  const ir = e.target.closest('[data-go]');
+  if (ir) return $(ir.dataset.go).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   const b = e.target.closest('[data-set],[data-reset]');
   if (!b) return;
   if (b.dataset.reset) { for (const k of Object.keys(escolhas)) if (k.startsWith(b.dataset.reset)) delete escolhas[k]; }

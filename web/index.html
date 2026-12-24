@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cadência</title>
 <meta name="description" content="Dano por rotação em Wuthering Waves, atualizado direto da planilha de cálculos.">
-<meta name="theme-color" content="#13202b">
+<meta name="theme-color" content="#12141a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2313202b'/%3E%3Cpath d='M7 26v-6M12 26V13M17 26V6M22 26V16M27 26v-4' stroke='%23b99aff' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://api-v2.encore.moe" crossorigin>
 <link rel="preconnect" href="https://docs.google.com" crossorigin>
@@ -14,14 +14,14 @@
 <body>
 <a class="skip" href="#conteudo">Ir para o conteúdo</a>
 <aside class="side">
-  <div class="brand"><strong>Cadência</strong><p>Dano por rotação em Wuthering Waves</p></div>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 20v-6M10 24V10M16 28V4M22 22V12M28 19v-6"/></svg><div><strong>Cadência</strong><p>Dano por rotação em Wuthering Waves</p></div></div>
   <label class="search"><span class="sr">Buscar personagem</span><input id="busca" type="search" placeholder="Buscar personagem" autocomplete="off"></label>
   <div id="elementos" class="elements" role="group" aria-label="Filtrar por elemento"></div>
   <nav id="lista" class="roster" aria-label="Personagens"></nav>
   <p id="vazio" class="empty" hidden>Nenhum personagem com esse filtro.</p>
 </aside>
 <div class="body">
-  <div class="status"><p id="estado" role="status">Abrindo a planilha…</p><button id="atualizar" class="quiet" title="Relê só este personagem">Atualizar</button><button id="sincronizar" class="quiet" title="Relê todos os personagens e guarda no cache">Sincronizar tudo</button></div>
+  <div class="status"><p id="estado" role="status">Abrindo a planilha…</p><button id="atualizar" class="action" title="Relê só este personagem">Atualizar</button><button id="sincronizar" class="action" title="Relê todos os personagens e guarda no cache">Sincronizar tudo</button></div>
   <main id="conteudo" tabindex="-1"></main>
   <footer>
     <p>Cálculos da planilha <a id="fonte" href="https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/">DPR Calc Results</a>, feitos pela comunidade. Nomes e ícones do <a href="https://encore.moe">encore.moe</a>.</p>
