@@ -90,15 +90,35 @@ function desenhar() {
     volta?.focus({ preventScroll: true });
   }
   seguir();
+  esticar();
 }
 function trocar(velho, novo) {
   const a = [...velho.children], b = [...novo.children];
   if (a.length !== b.length || a.some((x, i) => x.id !== b[i].id)) { velho.replaceChildren(...b); arte(); return; }
   b.forEach((x, i) => {
-    if (x.id === 'comparacoes') return trocar(a[i], x);
-    if (a[i].dataset.html !== x.outerHTML && a[i].outerHTML !== x.outerHTML && x.id !== 'topo') a[i].replaceWith(x);
+    if (x.id === 'comparacoes' || x.id === 'topo') return trocar(a[i], x);
+    if (a[i].dataset.html !== x.outerHTML && a[i].outerHTML !== x.outerHTML && x.id !== 'nome' && x.id !== 'disco') a[i].replaceWith(x);
   });
 }
+
+// ── O nome ocupa a largura toda: primeiro muda a largura das letras, depois o tamanho ──
+function esticar() {
+  const h = main.querySelector('.hero h1');
+  if (!h) return;
+  h.style.fontSize = '';
+  const cabe = h.parentElement.clientWidth, base = parseFloat(getComputedStyle(h).fontSize);
+  // Letras estreitas não aguentam o espaçamento apertado das largas.
+  const medir = l => { h.style.fontStretch = `${l}%`; h.style.letterSpacing = l < 90 ? '0' : ''; return h.scrollWidth; };
+  // Em tela estreita, um nome composto ocupa uma linha por palavra.
+  const quebra = cabe < 640 && h.textContent.includes(' ');
+  h.style.whiteSpace = quebra ? 'normal' : '';
+  h.style.width = quebra ? 'min-content' : 'max-content';
+  let min = 50, max = 150;
+  for (let i = 0; i < 7; i++) { const m = (min + max) / 2; if (medir(m) > cabe) max = m; else min = m; }
+  h.style.fontSize = `${Math.min(base * 1.5, base * cabe / medir(min) * .995)}px`;
+}
+addEventListener('resize', () => requestAnimationFrame(esticar));
+document.fonts.addEventListener('loadingdone', esticar);
 
 // ── Atalhos de seção: marca a que está na tela ──
 let secoes = [];
@@ -111,7 +131,7 @@ function marcarSecao() {
   const fim = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
   // A ordem na tela pode diferir da ordem dos atalhos, então vale a última seção que passou do topo.
   const passou = secoes.filter(([, s]) => s.getBoundingClientRect().top < 140).sort((a, b) => a[1].getBoundingClientRect().top - b[1].getBoundingClientRect().top);
-  const ativa = (fim && scrollY > 0 ? secoes.at(-1) : passou.at(-1))?.[0];
+  const ativa = (fim && scrollY > 0 ? secoes.at(-1) : passou.find(x => x[1].getBoundingClientRect().top === passou.at(-1)[1].getBoundingClientRect().top))?.[0];
   for (const [b] of secoes) {
     if (b === ativa) {
       if (b.hasAttribute('aria-current')) continue;
@@ -168,6 +188,7 @@ async function abrir() {
   a.scrollIntoView({ block: 'nearest', inline: 'center' });
   if (!mudou) return desenhar();
   scrollTo(0, 0);
+  main.replaceChildren();
   const { gid: aberta } = atual;
   csv = '';
   lidoEm = 0;
