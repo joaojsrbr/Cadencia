@@ -1,46 +1,30 @@
 # Cadência
 
-Dano por rotação em Wuthering Waves, lido ao vivo da planilha [DPR Calc Results](https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/), com nomes e ícones do [encore.moe](https://encore.moe).
+Compara equipes, armas, conjuntos e sequências de cada personagem de Wuthering Waves pelo dano por rotação.
 
-Site: https://joaojsrbr.github.io/Cadencia/
+[![Vídeo do Cadência: a estante de personagens, a página da Hsin com 1.955.560 de dano e a comparação de armas mudando de base com um clique](midia/cadencia.gif)](midia/cadencia.mp4)
 
-## O que faz
+**[Abrir o site](https://joaojsrbr.github.io/Cadencia/)** · [Ver o vídeo em 1080p](midia/cadencia.mp4)
 
-- Mostra de onde vem o dano de cada personagem, por tipo e por talento.
-- Compara equipes, sequências, armas e conjuntos. Clique em qualquer linha para usá-la como base: as porcentagens são recalculadas.
-- Estima o efeito dos seus substatus em relação ao padrão da planilha.
-- Relê a planilha a cada 5 minutos. Abas novas de personagem aparecem sozinhas na lista.
-- **Sincronizar tudo** relê todas as abas de uma vez e guarda no cache.
-- Guarda suas escolhas no endereço, então dá para compartilhar o link.
+Os números vêm da planilha [DPR Calc Results](https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/), feita pela comunidade. Nomes e imagens vêm do [encore.moe](https://encore.moe).
 
-## Como funciona
+## Usar
 
-O projeto só tem Blood e HTML. `web/index.html` é a estrutura da página, sem estilo nem script. O estilo, a lógica do site, o build, o servidor local, a sincronização e os testes são `.blood`.
+- Clique em uma linha para comparar as outras com ela.
+- Ajuste as rolagens de substatus para estimar o dano da sua build.
+- Copie o endereço para compartilhar a página com as suas escolhas.
 
-Não há servidor no site publicado. O navegador busca o CSV da aba e os JSON do Encore, e o Blood, compilado para WebAssembly, lê as tabelas, faz as contas e decide o que mudar na tela. Navegadores só ligam um WebAssembly por JavaScript: esse carregador fica em `nucleo/ponte.blood` e o build o coloca na página em `dist/`.
+O personagem aberto é relido a cada 5 minutos. **Sincronizar tudo** relê todos de uma vez.
 
-| Arquivo | Função |
-|---|---|
-| `nucleo/grade.blood` | CSV para tabelas, reconhecidas pelo cabeçalho |
-| `nucleo/atlas.blood` | Índice do Encore e apelidos da planilha (`SK`, `XLY`, `CoV`) |
-| `nucleo/pagina.blood` | Contas e HTML |
-| `nucleo/estilo.blood` | Estilo |
-| `nucleo/app.blood` | Comportamento: leitura, cache do navegador, busca, escolhas, sincronização |
-| `nucleo/ponte.blood` | Carregador do WebAssembly |
-| `tela/` | Fronteira entre o Blood e o navegador |
-| `oficina/` | Build, sincronização de `./cache` e servidor local |
-| `web/` | Estrutura da página e fontes |
-| `tests/dados/` | Retrato da planilha usado nos testes |
+## Rodar no computador
 
-## Rodar
-
-Precisa do [Blood](https://blood-lang.org) 0.0.22, Clang 16+, `wasm-ld` (pacote `lld`; no Windows, vem no LLVM). O npm só dá nome aos comandos.
+Instale o [Blood](https://blood-lang.org) 0.0.22, o LLVM (Clang 16 ou mais novo, com `wasm-ld`) e o npm. Depois:
 
 ```sh
 npm start
 ```
 
-Abra http://localhost:8000. Não há dependências do npm para instalar.
+O site abre em http://localhost:8000. Não precisa de `npm install`.
 
 | Comando | O que faz |
 |---|---|
@@ -48,19 +32,35 @@ Abra http://localhost:8000. Não há dependências do npm para instalar.
 | `npm run servir` | Abre o servidor local |
 | `npm run sincronizar` | Relê a planilha e grava em `./cache` |
 
+Cada push na `main` publica o site no GitHub Pages.
+
+## Código
+
+Tudo é Blood, menos `web/index.html`, que só tem a estrutura da página. O navegador precisa de JavaScript para iniciar o WebAssembly. Esse trecho está em `nucleo/ponte.blood`, e o build o coloca na página.
+
+| Caminho | Conteúdo |
+|---|---|
+| `nucleo/grade.blood` | Leitura do CSV e reconhecimento das tabelas |
+| `nucleo/atlas.blood` | Personagens, armas e apelidos da planilha (`SK`, `XLY`, `CoV`) |
+| `nucleo/pagina.blood` | Contas e HTML |
+| `nucleo/estilo.blood` | Estilo |
+| `nucleo/app.blood` | Busca, escolhas, atualização e sincronização |
+| `tela/` | Ligação com o navegador |
+| `oficina/` | Build, servidor local e gravação do cache |
+| `tests/dados/` | Cópia da planilha usada nos testes |
+
 ## Cache
 
-`./cache` guarda um CSV por aba em `abas/` e o índice em `meta.json`. A pasta fica fora do Git.
+`./cache` guarda um CSV por personagem e fica fora do Git. No computador, **Sincronizar tudo** regrava essa pasta. No site publicado, grava no navegador.
 
-- **Local:** o botão **Sincronizar tudo** pede ao servidor que releia a planilha e regrave `./cache`.
-- **No GitHub Pages:** não há servidor, então o botão relê a planilha e guarda no navegador. A pasta `cache/` do site é refeita a cada publicação.
-- O site abre com a leitura mais nova entre as duas. Se uma aba não responder, a leitura anterior dela é mantida.
+Se uma aba não responder, a leitura anterior dela continua valendo.
 
 ## Limites
 
-- A planilha pública é um espelho (`IMPORTRANGE`) de outra, privada. O site acompanha os resultados, mas não tem as fórmulas de dano.
-- A API do Encore não é documentada e pode mudar sem aviso.
-- O Blood é pré-alfa, sem compatibilidade entre versões. Por isso a versão está fixada em `.github/workflows/pages.yml`.
-- O simulador de substatus usa `(1 + valor)^rolagens`, a definição da aba Readme da planilha. É uma estimativa.
+- A planilha pública só traz os resultados. As fórmulas de dano ficam em outra, privada.
+- O efeito dos substatus é uma estimativa: `(1 + valor)^rolagens`, como na aba Readme da planilha.
+- Os cálculos usam poucas trocas de personagem. Não servem para comparar um personagem com outro.
+- A API do encore.moe não tem documentação e pode mudar sem aviso.
+- O Blood ainda quebra compatibilidade entre versões. A versão usada está fixada em `.github/workflows/pages.yml`.
 
 Projeto de fã, sem vínculo com a Kuro Games, o encore.moe ou os autores da planilha.
