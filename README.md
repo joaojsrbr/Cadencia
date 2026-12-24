@@ -2,7 +2,7 @@
 
 Dano por rotação em Wuthering Waves, lido ao vivo da planilha [DPR Calc Results](https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/), com nomes e ícones do [encore.moe](https://encore.moe).
 
-Site: https://joaojsrbr.github.io/cadencia/
+Site: https://joaojsrbr.github.io/Cadencia/
 
 ## O que faz
 
@@ -10,6 +10,7 @@ Site: https://joaojsrbr.github.io/cadencia/
 - Compara equipes, sequências, armas e conjuntos. Clique em qualquer linha para usá-la como base: as porcentagens são recalculadas.
 - Estima o efeito dos seus substatus em relação ao padrão da planilha.
 - Relê a planilha a cada 5 minutos. Abas novas de personagem aparecem sozinhas na lista.
+- **Sincronizar tudo** relê todas as abas de uma vez e guarda no cache.
 - Guarda suas escolhas no endereço, então dá para compartilhar o link.
 
 ## Como funciona
@@ -22,18 +23,33 @@ Não há servidor. O navegador busca o CSV da aba e os JSON do Encore e entrega 
 | `src/atlas.blood` | Índice do Encore e apelidos da planilha (`SK`, `XLY`, `CoV`) |
 | `src/pagina.blood` | Contas e HTML |
 | `src/web.blood` | Funções exportadas para o navegador |
-| `web/` | Página, estilo, busca dos dados e cache |
+| `web/` | Página, estilo e cache do navegador |
+| `web/dados.js` | Leitura e sincronização das fontes, no navegador e no Node |
+| `scripts/` | Build, servidor local e gravação de `./cache` |
 
 ## Rodar
 
-Precisa do [Blood](https://blood-lang.org) 0.0.22, Clang 16+, `wasm-ld` (pacote `lld`), Node 20+ e Linux ou macOS (no Windows, use o WSL).
+Precisa do [Blood](https://blood-lang.org) 0.0.22, Clang 16+, `wasm-ld` (pacote `lld`; no Windows, vem no LLVM) e Node 20+.
 
 ```sh
-./build.sh
-python3 -m http.server -d dist 8000
+npm start
 ```
 
-Abra http://localhost:8000. Abrir o `index.html` direto do disco não funciona: o Google recusa a leitura.
+Abra http://localhost:8000. Não há dependências do npm para instalar.
+
+| Comando | O que faz |
+|---|---|
+| `npm run build` | Checa, testa e monta `dist/` |
+| `npm run servir` | Abre o servidor local |
+| `npm run sincronizar` | Relê a planilha e grava em `./cache` |
+
+## Cache
+
+`./cache` guarda um CSV por aba em `abas/` e o índice em `meta.json`. A pasta fica fora do Git.
+
+- **Local:** o botão **Sincronizar tudo** pede ao servidor que releia a planilha e regrave `./cache`.
+- **No GitHub Pages:** não há servidor, então o botão relê a planilha e guarda no navegador. A pasta `cache/` do site é refeita a cada publicação.
+- O site abre com a leitura mais nova entre as duas. Se uma aba não responder, a leitura anterior dela é mantida.
 
 ## Limites
 

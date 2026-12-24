@@ -1,43 +1,47 @@
 import { carregar } from './cadencia.js';
+import { PLANILHA, ENCORE, texto, lerAba, lerAbas, lerIndice, sincronizar } from './dados.js';
 
-const PLANILHA = 'https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs/';
-const ENCORE = 'https://api-v2.encore.moe/api/en/';
 const VERSAO = 'v1';                 // muda quando o formato do cache mudar
 const CICLO = 5 * 60 * 1000;         // relê a planilha a cada 5 minutos
 const DIA = 24 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 const main = $('conteudo'), lista = $('lista'), estado = $('estado');
-let blood, indice, atual = null, csv = '', escolhas = {}, elemento = '', pedido = 0, lidoEm = 0;
+let blood, indice, atual = null, csv = '', escolhas = {}, elemento = '', pedido = 0, lidoEm = 0, meta = null, sincronizando = false;
 
 // ── Cache local: só acelera a abertura, nunca é obrigatório ──
-const guardar = (k, v) => { try { localStorage.setItem(`cad:${VERSAO}:${k}`, JSON.stringify({ t: Date.now(), v })); } catch {} };
+const guardar = (k, v, t = Date.now()) => { try { localStorage.setItem(`cad:${VERSAO}:${k}`, JSON.stringify({ t, v })); } catch {} };
 const lembrar = k => { try { return JSON.parse(localStorage.getItem(`cad:${VERSAO}:${k}`)); } catch { return null; } };
 
-// ── Rede: o Google limita rajadas, então há nova tentativa com espera ──
-async function texto(url, valido = () => true) {
-  let erro;
-  for (let i = 0; i < 4; i++) {
-    if (i) await new Promise(r => setTimeout(r, 700 * 2 ** i));
-    try {
-      const r = await fetch(url, { cache: 'no-cache' });
-      const t = await r.text();
-      if (r.ok && valido(t)) return t;
-      erro = new Error(`resposta ${r.status}`);
-    } catch (e) { erro = e; }
-  }
-  throw erro;
-}
-const lerAba = gid => texto(`${PLANILHA}export?format=csv&gid=${gid}`, t => !t.trimStart().startsWith('<'));
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dizer = t => { if (estado.textContent !== t) estado.textContent = t; };
 
 // ── Índice de nomes e ícones ──
 async function montarIndice() {
-  const [r, w, e] = await Promise.all(['character', 'weapon', 'echo'].map(p => texto(ENCORE + p, t => t.startsWith('{'))));
-  const novo = blood.indice(r, w, e);
-  if (novo) guardar('indice', novo);
+  const novo = await lerIndice(blood);
+  guardar('indice', novo);
   return novo;
+}
+
+// ── Pasta cache/ publicada com o site: vale quando for mais nova que a do navegador ──
+async function lerCache() {
+  try {
+    const r = await fetch('cache/meta.json', { cache: 'no-cache' });
+    if (!r.ok) return;
+    meta = await r.json();
+    for (const k of ['indice', 'abas']) if (meta[k] && meta.t > (lembrar(k)?.t || 0)) guardar(k, meta[k], meta.t);
+  } catch {}
+}
+async function lembrarAba(gid) {
+  const salvo = lembrar('aba:' + gid), t = meta?.lidas?.[gid] || 0;
+  if (t <= (salvo?.t || 0)) return salvo;
+  try {
+    const r = await fetch(`cache/abas/${gid}.csv`, { cache: 'no-cache' });
+    if (!r.ok) return salvo;
+    const v = await r.text();
+    guardar('aba:' + gid, v, t);
+    return { t, v };
+  } catch { return salvo; }
 }
 
 // ── Lista lateral ──
@@ -140,7 +144,12 @@ async function abrir() {
   a.scrollIntoView({ block: 'nearest', inline: 'center' });
   if (!mudou) return desenhar();
   scrollTo(0, 0);
-  const salvo = lembrar('aba:' + atual.gid);
+  const { gid: aberta } = atual;
+  csv = '';
+  lidoEm = 0;
+  pedido++;
+  const salvo = await lembrarAba(aberta);
+  if (atual.gid !== aberta) return;
   csv = salvo?.v || '';
   lidoEm = salvo?.t || 0;
   if (csv) desenhar(); else main.innerHTML = '<section class="message loading"><p>Lendo os cálculos…</p></section>';
@@ -148,7 +157,7 @@ async function abrir() {
 }
 
 async function atualizar() {
-  if (!atual) return;
+  if (!atual || sincronizando) return;
   const meu = ++pedido, gid = atual.gid;
   dizer('Lendo a planilha…');
   try {
@@ -166,6 +175,50 @@ async function atualizar() {
       dizer('Sem resposta da planilha');
       main.innerHTML = '<section class="message"><h2>A planilha não respondeu</h2><p>O Google limita muitas leituras seguidas. Espere um minuto e use o botão Atualizar.</p></section>';
     }
+  }
+}
+
+// ── Sincronizar: relê todas as abas. Com npm run servir, o servidor também grava em ./cache ──
+async function lerTudo() {
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+    dizer('Sincronizando a pasta cache…');
+    const r = await fetch('api/sincronizar', { method: 'POST' }).catch(() => null);
+    if (r?.ok) return r.json();
+    if (r?.status === 502) throw new Error(await r.text());
+  }
+  return sincronizar(blood, (n, total) => dizer(`Sincronizando ${n} de ${total} abas…`));
+}
+async function sincronizarTudo() {
+  if (sincronizando) return;
+  const botao = $('sincronizar');
+  sincronizando = true;
+  botao.disabled = true;
+  pedido++;
+  try {
+    dizer('Sincronizando…');
+    blood ??= await carregar(await (await fetch('cadencia.wasm')).arrayBuffer());
+    const d = await lerTudo();
+    guardar('indice', d.indice, d.t);
+    guardar('abas', d.abas, d.t);
+    for (const [gid, v] of Object.entries(d.csv)) guardar('aba:' + gid, v, d.t);
+    indice = d.indice;
+    mostrarLista(d.abas);
+    if (!atual) await abrir();
+    else if (d.csv[atual.gid] !== undefined) {
+      csv = d.csv[atual.gid];
+      lidoEm = d.t;
+      desenhar();
+    }
+    const n = Object.keys(d.csv).length;
+    dizer(d.falhas.length
+      ? `${n} abas sincronizadas às ${hora(d.t)}. ${d.falhas.length} sem resposta, com a leitura anterior`
+      : `${n} abas sincronizadas às ${hora(d.t)}`);
+  } catch {
+    dizer('A sincronização falhou. Os dados anteriores continuam valendo. Tente de novo em um minuto');
+    if (!atual) falhou();
+  } finally {
+    sincronizando = false;
+    botao.disabled = false;
   }
 }
 
@@ -199,6 +252,7 @@ $('busca').addEventListener('keydown', e => {
   if (e.key === 'Enter') { const a = [...lista.children].find(x => !x.hidden); if (a) location.hash = a.dataset.gid; }
 });
 $('atualizar').addEventListener('click', () => atual ? atualizar() : iniciar());
+$('sincronizar').addEventListener('click', sincronizarTudo);
 addEventListener('hashchange', abrir);
 setInterval(() => { if (!document.hidden) atualizar(); }, CICLO);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && atual && Date.now() - lidoEm > CICLO) atualizar(); });
@@ -208,14 +262,15 @@ document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.targ
 async function iniciar() {
   try {
     blood ??= await carregar(await (await fetch('cadencia.wasm')).arrayBuffer());
+    await lerCache();
     const guardado = lembrar('indice');
     const renovar = !guardado || Date.now() - guardado.t > DIA;
     indice = guardado?.v || await montarIndice();
     const abas = lembrar('abas')?.v;
-    const lerAbas = texto(PLANILHA + 'htmlview', t => t.includes('items.push'));
+    const novas = lerAbas();
     if (abas) { mostrarLista(abas); abrir(); }
-    lerAbas.then(t => {
-      guardar('abas', t.match(/items\.push\(\{.*?\}\);/g).join(''));
+    novas.then(t => {
+      guardar('abas', t);
       mostrarLista(t);
       if (!atual) abrir();
     }).catch(() => { if (!atual) falhou(); });

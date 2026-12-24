@@ -25,7 +25,12 @@ jobs:
           rm install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Checar, testar e compilar
-        run: ./build.sh
+        run: npm run build
+      - name: Sincronizar a planilha em cache/
+        # Se o Google recusar, o site sai sem cache e lê a planilha no navegador.
+        continue-on-error: true
+        timeout-minutes: 4
+        run: npm run sincronizar
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
