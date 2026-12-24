@@ -1,0 +1,60 @@
+Hsin Beta Ver 3.7.3,,,,,,,,,,,,,,,,,,
+"Hsin R1 Sequence Comparison with Suoming MC S0R1, SK S0R1 | ERover S2 Suisui S0R1 (Compared to previous)",,,,,,General Stat Recommendation
+Name,DMG (Unison),%,DMG (Flare),%,,Stat,Value,,Name,DMG,,,Name,DMG,,,Rotation (Flare)
+S0,"2,079,696.84",100.00%,"1,811,779.44",100.00%,,Crit Rate,68.80%,,Intro ,0,,,Intro ,22006.62871,,,Intro (Flare)
+S1,"2,275,019.30",109.39%,"1,920,432.32",106.00%,,Crit Damage,257.00%,,BA ,147846.2327,,,BA ,127753.5384,,,BA4
+S2,"2,713,521.54",119.27%,"2,256,819.31",117.52%,,Total ATK,2311.166,,Heavy ,0,,,Heavy ,0,,,FHA (Realm Protector)
+S3,"3,385,590.01",124.77%,"2,829,650.24",125.38%,,Skill DMG%,9.30%,,Skill ,1715446.848,,,Skill ,1345269.232,,,Ult1
+S6,"5,774,283.79",170.55%,"4,721,258.25",166.85%,,ER,108.00%,,Lib ,22577.56151,,,Lib ,23370.06912,,,UBA1*,"This part requires you to cancel the basic within 0.4s, after basic just spam skill, till you get to the cutscene"
+S6R5,"7,925,062.25",137.25%,"6,316,455.95",133.79%,,ER (Flare),120.00%,,Outro ,17451.10088,,,Outro ,11195.18309,,,USkill
+S6 (with Suoming S6),"6,712,730.83",116.25%,,,,,,,Echo ,52238.71015,,,Echo ,49357.19656,,,FSkill (Pillars Alligned)
+S6R5 (with Suoming S6),"9,212,068.88",137.23%,,,,,,,Glacio Chafe ,0,,,Electro Flare ,232827.5946,,,FBA Chain
+S6R5 (with Suoming S6R5),"9,847,015.18",106.89%,,,,,,,Total Damage,1955560.454,,,Total Damage,1811779.442,,,EFHA (Stilling All Horizons)
+,,,,,,,,,,,,,,,,,Echo
+"Hsin R1 Sequence Comparison with Suoming MC S0R1, SK S0R1 | ERover S2 Suisui S0R1 (Compared to S0)",,,,,,Stats used for Calcs,,,,,,,,,,,Ult2
+Name,DMG (Unison),%,DMG (Flare),%,,Stat,Value,,,,,,,,,,Skill* (only Last Rotation),"Skill flushes out your remaining stacks but needs you to stay on field to get stack damage, do it in the last rotation to take advantage of the leftover stacks and avoid it otherwise"
+S0,"2,079,696.84",100.00%,"1,811,779.44",100.00%,,Crit Rate,74.80%,,,,,,,,,,Outro
+S1,"2,275,019.30",109.39%,"1,920,432.32",106.00%,,Crit Damage,269.00%
+S2,"2,713,521.54",130.48%,"2,256,819.31",124.56%,,Total ATK,2481.552
+S3,"3,385,590.01",162.79%,"2,829,650.24",156.18%,,Skill DMG%,17.20%
+S6,"5,774,283.79",277.65%,"4,721,258.25",260.59%,,ER,109.20%
+S6R5,"7,925,062.25",381.07%,"6,316,455.95",348.63%,,ER (Flare),118.40%
+S6 (with Suoming S6),"6,712,730.83",322.77%
+S6R5 (with Suoming S6),"9,212,068.88",442.95%
+S6R5 (with Suoming S6R5),"9,847,015.18",473.48%,,,,,,,,,,,Substat,Substat Value
+,,,,,,,,,,,,,ATK%,2.30%,,,Rotation (Unison)
+"Hsin S0 Weapon Comparison with Suoming MC S0R1, SK S0R1 | ERover S2 Suisui S0R1 (Compared to R0)",,,,,,,,,,,,,Flat ATK,1.07%,,,Intro (Unison)
+Weapon,DMG (Unison),%,DMG (Flare),%,,,,,,,,,DEF%,0.00%,,,BA34
+Signature,"2,079,696.84",147.28%,"1,811,779.44",147.88%,,,,,Substat,Substat Value,,,Flat DEF,0.00%,,,FHA (Realm Protector)
+Lethean Elegy,"1,704,331.50",120.70%,"1,533,257.16",125.15%,,,,,ATK%,2.51%,,,HP%,0.00%,,,Ult1
+Stringmaster,"1,564,807.65",110.82%,"1,322,843.90",107.97%,,,,,Flat ATK,1.16%,,,Flat HP,0.00%,,,Outro (Unison)
+Cosmic Ripples,"1,412,023.05",100.00%,"1,225,173.59",100.00%,,,,,DEF%,0.00%,,,ER,0.00%,,,UIntro (Unison)
+,,,,,,,,,Flat DEF,0.00%,,,Skill DMG%,1.67%,,,FBA Chain
+"Hsin S0 Set Comparison with Suoming MC S0R1, SK S0R1 | ERover S2 Suisui S0R1",,,,,,,,,HP%,0.00%,,,Lib DMG%,0.03%,,,Echo
+Setup,DMG (Unison),%,DMG (Flare),%,,,,,Flat HP,0.00%,,,BA DMG%,0.22%,,,EFHA (Stilling All Horizons)
+Heart of Sworn Vigil 43311 ELE/ELE,"2,079,696.84",100.00%,"1,801,489.50",100.00%,,,,,ER,0.00%,,,Heavy DMG%,0.00%,,,Ult2
+Heart of Sworn Vigil 43311 ELE/ATK,"2,081,220.31",100.07%,"1,811,779.44",100.57%,,,,,Skill DMG%,2.26%,,,CR,5.05%,,,Skill
+,,,,,,,,,Lib DMG%,0.04%,,,CD,5.91%,,,Outro
+,,,,,,,,,BA DMG%,0.16%
+"Hsin (Unison) Team damage with different setups (25-30s rotation, average over 4 loops)",,,,,,,,,Heavy DMG%,0.00%
+Setup,Hsin,Slot 2,Slot 3,Total + TB,%,,,,CR,5.06%
+"Suoming S0R1 HoSV, Lily S0R1","2,052,812.54","704,384.19","65,645.38","2,885,530.53",105.84%,,,,CD,6.20%
+"Suoming S0R1 HoSV, SK S0R1","1,955,560.45","670,695.40","37,306.72","2,726,251.00",100.00%
+"Suoming S0R1 Moonlit, SK S0R1","2,079,696.84","545,764.67","37,306.72","2,725,456.65",99.97%
+"Suoming S0R1 HoSV, SK S0R0","1,845,346.68","637,995.92","24,871.15","2,570,902.16",94.30%
+"Suoming S0R1 Moonlit, Buling S6","1,920,565.28","438,711.30","40,048.03","2,462,013.03",90.31%
+"Suoming S0R1 Moonlit, Verina S0","1,819,963.75","489,235.70","10,000.00","2,381,887.86",87.37%
+"Jinhsi S0R1, SK S0R1 (Longer rotation without quickswap)","1,033,251.99","948,975.31","37,306.72","2,082,222.44",76.38%,,,,Name,DMG
+"Jinhsi S0R1, Verina S0","911,167.53","898,196.37","10,000.00","1,882,052.31",69.03%,,,,Intro,415984.5406,,,Name,DMG
+Outro Order: SK > Suoming (Unison) > Hsin (Unison) > Suoming > Hsin ,,,,,,,,,NA,147846.2327,,,Intro,22006.62871
+You may use Flower of Tinged Yearning on SK in a Hsin Suoming Team for a slight (20-30k) damage increase,,,,,,,,,Skill,10501.29947,,,NA,147846.2327
+,,,,,,,,,Liberation,607281.2134,,,Skill,10501.29947
+"Hsin (Flare) Team damage with different setups (25-30s rotation, average over 4 loops)",,,,,,,,,Forte,693756.0569,,,Liberation,607281.2134
+Setup,Hsin,Slot 2,Slot 3,Total + TB,DPS%,,,,Tune Break,0,,,Forte,693756.0569
+"ERover S6R0, Suisui S0R1*","1,811,779.44","322,107.25","69,778.60","2,266,353.71",101.66%,,,,Total Damage,1875369.343,,,Tune Break,0
+"Lynae S0R1, Suisui S0R1","1,650,114.84","400,960.78","90,407.72","2,229,247.12",100.00%,,,,,,,,Total Damage,1481391.431
+"ERover S2R0, Suisui S0R1*","1,811,779.44","282,616.80","69,778.60","2,226,863.26",99.89%
+"Chisa S0R1 Moonlit, Suisui S0R1","1,737,253.58","335,047.18","87,651.69","2,222,640.87",99.70%
+"Buling S6 FoER, Suisui S0R1 (Full Buling Buff, requires basic quickswap)","1,847,455.70","62,133.72","69,778.60","2,042,056.44",91.60%
+"ERover R0 = Emerald of Genesis, ERover S6 is always around ~40k over S2"
+*Suisui Plump Step was fixed in the 3.7 Live

@@ -1,0 +1,9 @@
+/// Cadência: lê a planilha de DPR, casa os nomes com o Encore e desenha as páginas em HTML.
+Package {
+    name: "cadencia"
+    version: "0.1.0"
+    src: "src"
+    deps: [Dep { name: "csv", source: .Blood, caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["cad_*"] }
+}

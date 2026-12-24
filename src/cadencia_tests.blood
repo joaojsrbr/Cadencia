@@ -1,0 +1,82 @@
+namespace cad
+
+const MINI: str = """
+    Hsin Beta Ver 3.7.3
+    Hsin Sequence Comparison (Compared to previous),,,,,,
+    Name,DMG (Unison),%,DMG (Flare),%,,Name,DMG
+    S0,"2,000.50",100.00%,"1,000.00",100.00%,,Skill ,750
+    S1,"2,200.55",110.00%,,,,BA ,250
+    ,,,,,,Total Damage,1000
+    Hsin Team damage
+    Setup,Slot 1,Slot 2,Slot 3,Total + TB,%
+    "Suoming S0R1, SK S0R1",500,1000,100,"1,650",100.00%
+    """
+
+const NAMES: str = "R\t1\tHsin\tElectro\te\tRectifier\tw\th\nR\t2\tShorekeeper\tSpectro\te\tRectifier\tw\th\nR\t3\tSuoming\tElectro\te\tSword\tw\th\nR\t4\tYangyang\tAero\te\tSword\tw\th\nR\t5\tYangyang: Xuanling\tHavoc\te\tSword\tw\th\nW\tWhispers of Sirens\tsirens\nW\tThe Last Dance\tdance\nS\tMoonlit Clouds\tclouds\n"
+
+priv fn mini() -> Sheet { read_sheet(std.bytes.of_str(MINI)) }
+
+test "reads every table by its header, in any column" {
+    let s = mini()
+    assert s.blocks.len() == 3
+    assert s.blocks[0].kind == Kind.Sequence
+    assert s.blocks[1].kind == Kind.Damage
+    assert s.blocks[2].kind == Kind.Team
+    assert damage_total(s.blocks[1]) == 1000.0
+}
+
+test "numbers keep commas and percents apart from text" {
+    assert (number("2,079,696.84") ?? 0.0) == 2079696.84
+    assert (number("9.30%") ?? 0.0) == 9.3
+    assert number("Slot 1").is_none()
+    assert number("").is_none()
+}
+
+test "percent columns are never offered as damage" {
+    let s = mini()
+    let m = metrics(s.blocks[0])
+    assert m.len() == 2 && m[0] == 1 && m[1] == 3
+    assert variant(s.blocks[0].head[1]) == "Unison"
+    assert step_gain(s.blocks[0], 1, 1) == "+10,0% no passo"
+}
+
+test "nicknames and typos find the right character" {
+    let a = read_atlas(NAMES)
+    assert (role_index(a, "SK S0R1") ?? 99) == 1
+    assert (role_index(a, "Xuanling") ?? 99) == 4
+    assert (role_index(a, "Yangyang S6") ?? 99) == 3
+    assert role_index(a, "Confession Moonlit").is_none()
+    let t = team_roles(a, "Suoming S0R1 HoSV, SK S0R1 (Hsin note, 4 rot)")
+    assert t.len() == 2 && t[0] == 2 && t[1] == 1
+}
+
+test "weapon and set names match the sheet's spelling" {
+    let a = read_atlas(NAMES)
+    assert weapon_icon(a, "Whisper of Sirens (Chafe Mode)") == "sirens"
+    assert weapon_icon(a, "Last Dance") == "dance"
+    assert set_icon(a, "MC 43311 ELE/ELE") == "clouds"
+    assert set_icon(a, "Smasher + 2pc2pc") == ""
+}
+
+test "the page owner's slot needs proof" {
+    let s = mini()
+    assert main_slot(s, read_atlas(NAMES), s.blocks[2], 0) == 2
+}
+
+test "the spectrum always has 120 ticks" {
+    let t = share_ticks([1.0, 1.0, 1.0, 0.0, 333.3])
+    let n: u64 = 0
+    for x in t { n += x }
+    assert n == TICKS
+}
+
+test "Brazilian number formats" {
+    assert whole(2079696.84) == "2.079.697"
+    assert whole(12.0) == "12"
+    assert delta(130.48, 100.0) == "+30,5%"
+    assert delta(94.3, 100.0) == "−5,7%"
+}
+
+test "page text is escaped" {
+    assert esc("<b>&\"") == "&lt;b&gt;&amp;&quot;"
+}

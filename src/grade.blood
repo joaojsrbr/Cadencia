@@ -1,0 +1,156 @@
+/// Leitura da planilha: CSV -> grade de células -> blocos (tabelas) reconhecidos pelo cabeçalho.
+namespace cad
+
+@derive(Copy, Eq)
+pub enum Kind { Sequence, Weapon, Set, Team, Damage, Stat, Substat }
+
+pub struct Block {
+    pub kind: Kind
+    pub title: str
+    pub head: Vec<str>
+    pub rows: Vec<Vec<str>>
+    pub notes: Vec<str>
+}
+
+pub struct Step { pub name: str, pub note: str }
+pub struct Rotation { pub title: str, pub steps: Vec<Step> }
+
+pub struct Sheet {
+    pub version: str
+    pub blocks: Vec<Block>
+    pub rotations: Vec<Rotation>
+    pub notes: Vec<str>
+}
+
+/// Uma linha por registro. CSV quebrado devolve o que foi lido até o erro.
+pub fn grid_of(data: [u8]) -> Vec<Vec<str>> {
+    let rows: Vec<Vec<str>> = []
+    let opts = csv.Options.rfc4180()
+    let cur = csv.Cursor.new(csv.bom_len(data), 1)
+    let rec = csv.OwnedRecord.new()
+    loop {
+        let more = try { cur.next_record(data, opts, mut rec)? is .Some(_) } catch { _ => false }
+        if !more { break }
+        let cells: Vec<str> = []
+        for i in 0..rec.len() {
+            let raw = std.text.from_utf8_slice(rec.field(i)) ?? ""
+            cells.push(raw.trim())
+        }
+        rows.push(move cells)
+    }
+    rows
+}
+
+pub fn cell(g: Vec<Vec<str>>, i: u64, j: u64) -> str {
+    if i >= g.len() { return "" }
+    if j >= g[i].len() { return "" }
+    g[i][j].clone()
+}
+
+/// "2,079,696.84" -> 2079696.84; "9.30%" -> 9.3. Texto devolve `.None`.
+pub fn number(s: str) -> Option<f64> {
+    if s.is_empty() { return .None }
+    let clean = s.replace(",", "")
+    let body = if clean.ends_with("%") { clean[0..clean.len() - 1].clone() } else { clean.clone() }
+    if body.is_empty() { return .None }
+    for i in 0..body.len() {
+        let c = body.byte(i)
+        let ok = (c >= '0' && c <= '9') || c == '.' || (c == '-' && i == 0)
+        if !ok { return .None }
+    }
+    (try std.num.parse_f64(body)).ok()
+}
+
+pub fn is_number(s: str) -> bool { number(s).is_some() }
+
+priv fn opens_table(s: str) -> bool {
+    s == "Name" || s.starts_with("Weapon") || s.starts_with("Setup") || s == "Stat" || s == "Substat"
+}
+
+pub fn has_total(head: Vec<str>) -> bool {
+    for h in head { if h.starts_with("Total") { return true } }
+    false
+}
+
+priv fn kind_of(head: Vec<str>, col: u64, title: str) -> Option<Kind> {
+    let h = head[0].clone()
+    if h == "Stat" { return .Some(Kind.Stat) }
+    if h == "Substat" { return .Some(Kind.Substat) }
+    if h.starts_with("Weapon") { return .Some(Kind.Weapon) }
+    if h.starts_with("Setup") { return .Some(if has_total(head) { Kind.Team } else { Kind.Set }) }
+    if col > 0 { return if head[1].starts_with("DMG") { .Some(Kind.Damage) } else { .None } }
+    if title.contains("Compared") || title.contains("Investment") || title.contains("Sequence") { return .Some(Kind.Sequence) }
+    if title.contains("S0R1 +") || title.contains("S0R1 (") { return .Some(Kind.Set) }
+    .Some(Kind.Weapon)
+}
+
+/// Procura cabeçalhos conhecidos em qualquer coluna, então novas abas no mesmo formato entram sozinhas.
+pub fn read_sheet(data: [u8]) -> Sheet {
+    let g = grid_of(data)
+    let blocks: Vec<Block> = []
+    let rotations: Vec<Rotation> = []
+    let notes: Vec<str> = []
+    let covered: Set<u64> = Set.new<u64>()
+
+    for i in 0..g.len() {
+        for j in 0..g[i].len() {
+            let c = cell(g, i, j)
+            if c.is_empty() { continue }
+            if (c.starts_with("Rotation") && i > 0 && c.len() < 70) && !c.starts_with("Rotation Time") {
+                let steps: Vec<Step> = []
+                let r = i + 1
+                while !cell(g, r, j).is_empty() {
+                    let note = cell(g, r, j + 1)
+                    steps.push(Step { name: cell(g, r, j), note: if is_number(note) { "" } else { note } })
+                    r += 1
+                }
+                if steps.len() > 0 { rotations.push(Rotation { title: c.clone(), steps: move steps }) }
+                continue
+            }
+            if !opens_table(c) || cell(g, i, j + 1).is_empty() { continue }
+            if j > 0 && !cell(g, i, j - 1).is_empty() { continue }
+            let head: Vec<str> = []
+            let k = j
+            while !cell(g, i, k).is_empty() {
+                head.push(cell(g, i, k))
+                k += 1
+            }
+            let title = ""
+            if c.len() > 6 && c != "Substat" {
+                title = c.clone()
+            } else if i > 0 {
+                title = cell(g, i - 1, j)
+                if title.is_empty() && i > 1 { title = cell(g, i - 2, j) }
+            }
+            let kind = match kind_of(head, j, title) { .Some(v) => v, .None => { continue } }
+            let rows: Vec<Vec<str>> = []
+            let tail: Vec<str> = []
+            let r = i + 1
+            covered.insert(i)
+            if i > 0 { covered.insert(i - 1) }
+            while !cell(g, r, j).is_empty() {
+                let label = cell(g, r, j)
+                let next = cell(g, r, j + 1)
+                if opens_table(label) && !next.is_empty() && !is_number(next) { break }
+                let any = false
+                let row: Vec<str> = [label.clone()]
+                for x in 1..head.len() {
+                    let v = cell(g, r, j + x)
+                    if is_number(v) { any = true }
+                    row.push(move v)
+                }
+                if any { rows.push(move row) } else { tail.push(label.clone()) }
+                if j == 0 { covered.insert(r) }
+                r += 1
+            }
+            if rows.len() > 0 {
+                blocks.push(Block { kind, title: move title, head: move head, rows: move rows, notes: move tail })
+            }
+        }
+    }
+    for i in 1..g.len() {
+        let c = cell(g, i, 0)
+        if c.len() > 24 && !covered.contains(i) && !opens_table(cell(g, i + 1, 0)) { notes.push(move c) }
+    }
+    Sheet { version: cell(g, 0, 0), blocks: move blocks, rotations: move rotations, notes: move notes }
+}

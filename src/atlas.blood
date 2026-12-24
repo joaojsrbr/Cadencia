@@ -1,0 +1,249 @@
+/// Nomes e ícones do Encore, e o casamento com os apelidos usados na planilha.
+namespace cad
+
+pub const RES: str = "https://api-v2.encore.moe/resource/Data"
+
+@derive(std.Json)
+pub struct ApiIcon { pub Name: str = "", pub Icon: str = "" }
+
+@derive(std.Json)
+pub struct ApiRole {
+    pub Id: u64
+    pub Name: str
+    pub QualityId: u64 = 5
+    pub Element: ApiIcon
+    pub RoleHeadIcon: Option<str>
+    pub WeaponType: ApiIcon
+}
+
+@derive(std.Json)
+pub struct ApiRoles { pub roleList: Vec<ApiRole> }
+
+@derive(std.Json)
+pub struct ApiWeapon { pub Name: str, pub Icon: Option<str>, pub QualityId: u64 = 0 }
+
+@derive(std.Json)
+pub struct ApiWeapons { pub weapons: Vec<ApiWeapon> }
+
+@derive(std.Json)
+pub struct ApiGroup { pub Name: str, pub Icon: Option<str> }
+
+@derive(std.Json)
+pub struct ApiEcho { pub FetterGroups: Option<Vec<ApiGroup>> }
+
+@derive(std.Json)
+pub struct ApiEchoes { pub Echo: Vec<ApiEcho> }
+
+pub struct Role {
+    pub id: str
+    pub name: str
+    pub element: str
+    pub element_icon: str
+    pub weapon: str
+    pub weapon_icon: str
+    pub head: str
+}
+
+pub struct Named { pub name: str, pub icon: str }
+
+pub struct Atlas { pub roles: Vec<Role>, pub weapons: Vec<Named>, pub sets: Vec<Named> }
+
+priv fn asset(path: str) -> str {
+    if path.is_empty() || path.starts_with("http") { return path.clone() }
+    "$RES$path.webp"
+}
+
+priv fn line(mut out: str, parts: Vec<str>) {
+    for i in 0..parts.len() {
+        if i > 0 { out.push("\t") }
+        out.push(parts[i].replace("\t", " ").replace("\n", " "))
+    }
+    out.push("\n")
+}
+
+/// Os três JSON (mais de 600 KB) viram um índice de texto pequeno, que o navegador guarda em cache.
+pub fn atlas_text(roles: str, weapons: str, echoes: str) -> str {
+    let out = ""
+    let seen: Set<str> = Set.new<str>()
+    let rs = try { std.json.decode<ApiRoles>(roles)?.roleList } catch { _ => [] }
+    for r in rs {
+        if !seen.insert(r.Name.clone()) { continue }
+        line(mut out, ["R", "${r.Id}", r.Name.clone(), r.Element.Name.clone(), asset(r.Element.Icon),
+            r.WeaponType.Name.clone(), asset(r.WeaponType.Icon), r.RoleHeadIcon.clone() ?? ""])
+    }
+    let ws = try { std.json.decode<ApiWeapons>(weapons)?.weapons } catch { _ => [] }
+    for w in ws { line(mut out, ["W", w.Name.clone(), w.Icon.clone() ?? ""]) }
+    let es = try { std.json.decode<ApiEchoes>(echoes)?.Echo } catch { _ => [] }
+    let groups: Set<str> = Set.new<str>()
+    for e in es {
+        let gs = e.FetterGroups.clone() ?? []
+        for f in gs {
+            if groups.insert(f.Name.clone()) { line(mut out, ["S", f.Name.clone(), f.Icon.clone() ?? ""]) }
+        }
+    }
+    out
+}
+
+pub fn read_atlas(text: str) -> Atlas {
+    let roles: Vec<Role> = []
+    let weapons: Vec<Named> = []
+    let sets: Vec<Named> = []
+    for l in text.lines() {
+        let p = l.split("\t")
+        if p.len() == 8 && p[0] == "R" {
+            roles.push(Role { id: p[1].clone(), name: p[2].clone(), element: p[3].clone(), element_icon: p[4].clone(),
+                weapon: p[5].clone(), weapon_icon: p[6].clone(), head: p[7].clone() })
+        } else if p.len() == 3 && p[0] == "W" {
+            weapons.push(Named { name: p[1].clone(), icon: p[2].clone() })
+        } else if p.len() == 3 && p[0] == "S" {
+            sets.push(Named { name: p[1].clone(), icon: p[2].clone() })
+        }
+    }
+    Atlas { roles: move roles, weapons: move weapons, sets: move sets }
+}
+
+/// Apelidos e grafias da planilha (inclusive os erros de digitação dela).
+priv fn role_alias(w: str) -> str {
+    match w {
+        "sk" => "shorekeeper"
+        "xly" | "yao" => "xiangli yao"
+        "erover" => "rover: electro"
+        "aerover" => "rover: aero"
+        "srover" => "rover: spectro"
+        "hrover" => "rover: havoc"
+        "canta" => "cantarella"
+        "carte" | "cartethiya" | "catethiya" => "cartethyia"
+        "cia" | "ciaconna" => "ciaccona"
+        "qiu" | "qiyuan" | "qy" => "qiuyuan"
+        "moryne" => "mornye"
+        "luuk" => "luuk herssen"
+        "xuanling" | "yy" => "yangyang: xuanling"
+        _ => ""
+    }
+}
+
+priv fn set_alias(w: str) -> str {
+    match w {
+        "cl" => "celestial light"
+        "wp" => "windward pilgrimage"
+        "cov" => "crown of valor"
+        "vt" => "void thunder"
+        "fws" => "flamewing's shadow"
+        "mr" => "molten rift"
+        "dotl" => "dream of the lost"
+        "etr" => "eternal radiance"
+        "rogr" => "rite of gilded revelation"
+        "potnl" | "ponl" | "pact" => "pact of neonlight leap"
+        "rosm" => "reel of spliced memories"
+        "sg" => "sierra gale"
+        "loh" => "law of harmony"
+        "mc" | "moonlit" => "moonlit clouds"
+        "fr" => "frosty resolve"
+        "ff" => "freezing frost"
+        "he" => "havoc eclipse"
+        "lt" => "lingering tunes"
+        "gow" => "gusts of welkin"
+        "fcp" => "flaming clawprint"
+        "tofs" | "tosf" => "thread of severed fate"
+        "rejuv" | "rejuvinating" => "rejuvenating glow"
+        "hosv" => "heart of sworn vigil"
+        "cf" => "chromatic foam"
+        "tbs" => "trailblazing star"
+        "tbc" => "tidebreaking courage"
+        "woqs" => "wishes of quiet snowfall"
+        "hosr" => "halo of starry radiance"
+        "song" => "song of feathered trace"
+        "lamp" => "lamp of nether road"
+        _ => ""
+    }
+}
+
+priv fn boundary(s: str, at: u64) -> bool {
+    if at >= s.len() { return true }
+    let c = s.byte(at)
+    !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 128)
+}
+
+pub fn first_word(low: str) -> str {
+    let n = 0
+    while !boundary(low, n) { n += 1 }
+    low[0..n]
+}
+
+/// Tira tudo que está entre parênteses.
+pub fn bare(s: str) -> str {
+    let out = ""
+    let depth: u64 = 0
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '(' {
+            if depth == 0 { out.push(s[from..i]) }
+            depth += 1
+        } else if c == ')' && depth > 0 {
+            depth -= 1
+            from = i + 1
+        }
+    }
+    if depth == 0 { out.push(s[from..s.len()]) }
+    out.trim()
+}
+
+pub fn role_index(a: Atlas, text: str) -> Option<u64> {
+    let low = std.text.ascii_lower_str(text.trim())
+    let best: Option<u64> = .None
+    let size = 0
+    for i in 0..a.roles.len() {
+        let n = std.text.ascii_lower_str(a.roles[i].name)
+        if n.len() > size && low.starts_with(n) && boundary(low, n.len()) {
+            best = .Some(i)
+            size = n.len()
+        }
+    }
+    if best.is_some() { return best }
+    let want = role_alias(first_word(low))
+    if want.is_empty() { return .None }
+    for i in 0..a.roles.len() {
+        if std.text.ascii_lower_str(a.roles[i].name) == want { return .Some(i) }
+    }
+    .None
+}
+
+/// Personagens citados numa composição, na ordem em que aparecem.
+pub fn team_roles(a: Atlas, setup: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for part in bare(setup).replace("+", ",").replace("&", ",").split(",") {
+        if role_index(a, part) is .Some(i) {
+            if !out.contains(i) { out.push(i) }
+        }
+    }
+    out
+}
+
+pub fn weapon_icon(a: Atlas, label: str) -> str {
+    let low = std.text.ascii_lower_str(bare(label)).replace("whisper of", "whispers of")
+    let best = ""
+    let size = 0
+    for w in a.weapons {
+        let n = std.text.ascii_lower_str(w.name)
+        let short = if n.starts_with("the ") { n[4..n.len()].clone() } else { n.clone() }
+        if short.len() > size && low.contains(short) {
+            best = w.icon.clone()
+            size = short.len()
+        }
+    }
+    best
+}
+
+pub fn set_icon(a: Atlas, label: str) -> str {
+    let low = std.text.ascii_lower_str(label.trim())
+    for s in a.sets {
+        if low.starts_with(std.text.ascii_lower_str(s.name)) { return s.icon.clone() }
+    }
+    let want = set_alias(first_word(low))
+    if want.is_empty() { return "" }
+    for s in a.sets {
+        if std.text.ascii_lower_str(s.name) == want { return s.icon.clone() }
+    }
+    ""
+}

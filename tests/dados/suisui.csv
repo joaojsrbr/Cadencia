@@ -1,0 +1,22 @@
+Suisui Ver 3.5.6
+"Suisui Investment Comparison with Hiyuki S0R1, Lucilla S0R1",,,,,General Stat Recommendation
+Name,DMG,% from S0R1,% from previous,,Stat,Value,,,Name,DMG
+Suisui S0R0,"2,435,043.57",93.02%,100.00%,,Crit Rate,10.00%,,,Intro ,51779.19493
+Suisui S0R1,"2,617,880.94",100.00%,107.51%,,Crit Damage,213.00%,,,BA ,9839.490102
+Suisui S1R1,"2,617,880.94",100.00%,100.00%,,Total HP (ELE/ER),29453,,,Heavy ,0
+Suisui S2R0,"2,707,638.29",103.43%,103.43%,,ER,260.00%,,,Skill ,2912.962762
+Suisui S2R1,"2,849,456.17",108.85%,105.24%,,,,,,Lib ,0
+,,,,,,,,,Outro ,0
+Suisui Investment Comparison with Aemeath S0R1. Denia S0R1,,,,,Stats used for Calcs,,,,Echo ,4489.835137
+Name,DMG,% from S0R1,% from previous,,Stat,Value,,,Glacio Chafe ,30890.62146
+Suisui S0R0,"1,983,464.55",92.71%,100.00%,,Crit Rate,42.00%,,,Total Damage,99912.10439
+Suisui S0R1,"2,139,448.00",100.00%,107.86%,,Crit Damage,225.00%
+"Use these as a general guideline for Suisui investment in NS consuming MDPS team (Hiyuki,YY)  and other NS teams (Aemeanth)"
+
+"Suisui Team damage with different setups (25-30s rotation, average over 4 loops)"
+Setup,Slot 1,Slot 2,Slot 3,Total + TB,%
+"Xuanling S0R1, Chisa S0R1 MC","2,127,087.15","388,654.73","87,651.69","2,676,492.82",102.24%
+"Hiyuki S0R1, Lucilla S0R1","2,052,631.29","402,649.12","99,912.10","2,617,880.94",100.00%,,,,Substat,Substat Value
+"Cartethyia S0R1, Ciaccona S0R1","1,234,023.12","353,963.89","69,778.60","1,987,478.49",75.92%,,,,HP%,1.33%
+"Galbrena S0R1, Lucilla S0R1**","1,482,556.97","301,969.54","69,778.60","1,919,668.55",73.33%,,,,CR,1.41%
+"Difference between Rejuv and MC for Chisa is miniscule, go with whichever you want. Rejuv is more universal though.",,,,,,,,,CD,2.39%
